@@ -54,7 +54,7 @@ input:focus, select:focus { border-color: var(--accent); }
 #sidebar { width: 260px; min-width: 160px; max-width: 70vw; background: var(--bg2); display: flex; flex-direction: column; min-height: 0; }
 #sidebar.collapsed { display: none; }
 .side-head { display: flex; align-items: center; height: 34px; padding: 0 8px 0 14px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg2); }
-.side-head .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-head .t { flex: 1; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .iconbtn { width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 4px; color: var(--fg2); }
 .iconbtn:hover { background: var(--hover); color: var(--fg); }
 .iconbtn svg { width: 16px; height: 16px; }
@@ -188,6 +188,13 @@ kbd { font: 11px var(--mono); background: var(--bg4); border: 1px solid var(--bo
 .toast.error { border-left-color: var(--danger); }
 @keyframes tin { from { transform: translateY(8px); opacity: 0; } }
 
+#diff { position: fixed; inset: 0; z-index: 150; background: var(--bg); display: flex; flex-direction: column; }
+#diff .head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--bg2); flex-wrap: wrap; }
+#diff .head .t { flex: 1; min-width: 160px; }
+#diff .head .sub { color: var(--fg2); font-size: 12px; }
+#diff-host { flex: 1; min-height: 0; }
+#sb-sync.busy { animation: pulse 1s infinite alternate; }
+@keyframes pulse { to { opacity: .5; } }
 #loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 500; color: var(--fg2); }
 .touch-only { display: none !important; }
 #scrim { display: none; }
@@ -371,6 +378,7 @@ body.touch #keys::-webkit-scrollbar { display: none; }
   <div id="keys"></div>
   <div id="statusbar">
     <button class="it" id="sb-ws" title="Workspace storage"></button>
+    <button class="it hidden" id="sb-sync" data-cmd="github.menu" title="GitHub sync"></button>
     <span class="it" id="sb-msg"></span>
     <span class="grow"></span>
     <button class="it" id="sb-pos" data-cmd="editor.gotoLine"></button>
@@ -383,6 +391,8 @@ body.touch #keys::-webkit-scrollbar { display: none; }
 </div>
 <div id="quick" class="hidden"><input id="quick-input" spellcheck="false" autocomplete="off"><div class="msg hidden" id="quick-msg"></div><div id="quick-list"></div></div>
 <div id="ctx" class="hidden"></div>
+<div id="diff" class="hidden"><div class="head"><div class="t"><div id="diff-title"></div><div class="sub">Left: GitHub's version. Right: yours (you can edit it).</div></div>
+  <button class="btn ghost" id="diff-theirs">Use GitHub's</button><button class="btn" id="diff-mine">Keep mine</button><button class="btn ghost" id="diff-close">Close</button></div><div id="diff-host"></div></div>
 <div id="toasts"></div>
 <input type="file" id="file-input" multiple class="hidden">
 <input type="file" id="zip-input" accept=".zip,application/zip" class="hidden">
@@ -468,7 +478,7 @@ const kv = (() => {
 })();
 
 /* ---------------- settings ---------------- */
-const DEFAULT_SETTINGS = { touchMode: "auto", theme: "dark", fontSize: 14, tabSize: 2, insertSpaces: true, wordWrap: "off", minimap: true, autoSave: true, lineNumbers: "on", formatOnSave: false, fontLigatures: false, renderWhitespace: "selection" };
+const DEFAULT_SETTINGS = { ghAutoPush: true, touchMode: "auto", theme: "dark", fontSize: 14, tabSize: 2, insertSpaces: true, wordWrap: "off", minimap: true, autoSave: true, lineNumbers: "on", formatOnSave: false, fontLigatures: false, renderWhitespace: "selection" };
 const settings = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem("codepad.settings") || "{}"));
 const saveSettings = () => localStorage.setItem("codepad.settings", JSON.stringify(settings));
 
@@ -482,7 +492,8 @@ const SAMPLE = {
 };
 
 const ws = {
-  kind: "browser",    // "browser" | "local"
+  id: "browser",      // key of this workspace in the registry
+  kind: "browser",    // "browser" | "github" | "local"
   name: "Browser Storage",
   files: new Map(),   // path -> string | null (null = binary)
   dirs: new Set(),
@@ -495,32 +506,34 @@ function exists(path) { return ws.files.has(path) || ws.dirs.has(path); }
 function isDir(path) { return ws.dirs.has(path); }
 function under(path, dir) { return path === dir || path.startsWith(dir + "/"); }
 
+const storeKey = () => "ws." + ws.id;
 const persistBrowser = debounce(async () => {
-  if (ws.kind !== "browser") return;
+  if (ws.kind === "local") return;
   const files = {};
   for (const [p, c] of ws.files) files[p] = c ?? ws.blobs.get(p) ?? "";
-  await kv.set("ws.browser", { files, dirs: [...ws.dirs] });
+  await kv.set(storeKey(), { files, dirs: [...ws.dirs] });
+  if (ws.kind === "github") ghLocalChanged();
 }, 250);
 
 const backend = {
   async write(path, content) {
-    if (ws.kind === "browser") { persistBrowser(); return; }
+    if (ws.kind !== "local") { persistBrowser(); return; }
     const dir = await dirHandle(dirname(path), true);
     const fh = await dir.getFileHandle(basename(path), { create: true });
     const w = await fh.createWritable();
     await w.write(content); await w.close();
   },
   async mkdir(path) {
-    if (ws.kind === "browser") { persistBrowser(); return; }
+    if (ws.kind !== "local") { persistBrowser(); return; }
     await dirHandle(path, true);
   },
   async remove(path) {
-    if (ws.kind === "browser") { persistBrowser(); return; }
+    if (ws.kind !== "local") { persistBrowser(); return; }
     const dir = await dirHandle(dirname(path), false);
     await dir.removeEntry(basename(path), { recursive: true });
   },
   async readRaw(path) {
-    if (ws.kind === "browser") return ws.blobs.get(path) ?? ws.files.get(path) ?? "";
+    if (ws.kind !== "local") return ws.blobs.get(path) ?? ws.files.get(path) ?? "";
     const dir = await dirHandle(dirname(path), false);
     return (await dir.getFileHandle(basename(path))).getFile();
   },
@@ -531,19 +544,88 @@ async function dirHandle(path, create) {
   return h;
 }
 
-async function loadBrowserWorkspace() {
-  ws.kind = "browser"; ws.name = "Browser Storage"; ws.root = null;
-  ws.files.clear(); ws.dirs.clear(); ws.blobs.clear();
-  const data = await kv.get("ws.browser").catch(() => null);
+/* ---------------- workspace registry (several projects / repos side by side) ---------------- */
+const WS_LIST_KEY = "codepad.workspaces";
+const DEFAULT_WS = { id: "browser", kind: "browser", name: "Browser files" };
+function wsList() { try { const l = JSON.parse(localStorage.getItem(WS_LIST_KEY) || "null"); if (Array.isArray(l) && l.length) return l; } catch {} return [{ ...DEFAULT_WS }]; }
+function wsSaveList(l) { localStorage.setItem(WS_LIST_KEY, JSON.stringify(l)); }
+function wsUpsert(entry) { const l = wsList(); const i = l.findIndex(w => w.id === entry.id); const e = { ...(i >= 0 ? l[i] : {}), ...entry, last: Date.now() }; if (i >= 0) l[i] = e; else l.push(e); wsSaveList(l); return e; }
+const ghMetaKey = id => id === "github" ? "gh.meta" : "gh.meta." + id;
+async function loadStoredWorkspace(entry) {
+  ws.id = entry.id; ws.kind = entry.kind; ws.name = entry.name; ws.root = null;
+  ws.files.clear(); ws.dirs.clear(); ws.blobs.clear(); shaCache.clear();
+  gh.meta = entry.kind === "github" ? (await kv.get(ghMetaKey(entry.id)).catch(() => null)) || null : null;
+  gh.error = null; gh.pending = 0;
+  const data = await kv.get(storeKey()).catch(() => null);
   if (data && data.files) {
-    for (const [p, c] of Object.entries(data.files)) {
-      if (typeof c === "string") addFileEntry(p, c); else { addFileEntry(p, null); ws.blobs.set(p, c); }
-    }
+    for (const [p, c] of Object.entries(data.files)) { if (typeof c === "string") addFileEntry(p, c); else { addFileEntry(p, null); ws.blobs.set(p, c); } }
     for (const d of data.dirs || []) ws.dirs.add(d);
-  } else {
-    for (const [p, c] of Object.entries(SAMPLE)) addFileEntry(p, c);
+  } else if (entry.kind === "browser") {
+    const seed = entry.id === "browser" ? SAMPLE : { "README.md": `# ${entry.name}\n` };
+    for (const [p, c] of Object.entries(seed)) addFileEntry(p, c);
     persistBrowser();
   }
+}
+async function switchWorkspace(id) {
+  if (ws.id === id) return;
+  const e = wsList().find(w => w.id === id); if (!e) return;
+  if (e.kind === "local") {
+    const h = await kv.get("local.handle." + id).catch(() => null);
+    if (!h) { toast("That folder needs to be opened again.", "error"); return openLocalFolder(); }
+    return openLocalFolder(h);
+  }
+  if (!(await confirmDiscard())) return;
+  ghStopTimers(); closeAllTabs(true);
+  await loadStoredWorkspace(e);
+  localStorage.setItem("codepad.ws", id); wsUpsert({ id });
+  expanded.clear(); afterWorkspaceChange(); restoreSession();
+  if (e.kind === "github") { ghStartTimers(); ghPull({}); ghUpdateCount(); }
+  status(`Switched to ${e.name}`);
+}
+const kindIcon = k => k === "github" ? "⑂" : k === "local" ? "\u{1F4C1}" : "\u{1F4BE}";
+const kindLabel = k => k === "github" ? "GitHub repo" : k === "local" ? "folder on this computer" : "stored in this browser";
+async function workspacePicker() {
+  const list = wsList().sort((a, b) => (b.id === ws.id) - (a.id === ws.id) || (b.last || 0) - (a.last || 0));
+  const v = await pick([
+    ...list.map(w => ({ label: `${kindIcon(w.kind)} ${w.name}`, detail: (w.id === ws.id ? "current · " : "") + kindLabel(w.kind), value: "ws:" + w.id })),
+    { label: "+ New browser workspace...", value: "new" },
+    { label: "+ Connect a GitHub repository...", value: "gh" },
+    { label: "+ Open a folder on this computer...", detail: "Chrome / Edge", value: "local" },
+    { label: "Rename current workspace...", value: "rename" },
+    { label: "Remove a workspace...", value: "remove" },
+  ], { placeholder: "Switch workspace" });
+  if (!v) return;
+  if (v.startsWith("ws:")) return switchWorkspace(v.slice(3));
+  if (v === "new") return newWorkspace();
+  if (v === "gh") return ghConnect();
+  if (v === "local") return openLocalFolder();
+  if (v === "rename") { const n = await prompt2("Workspace name", ws.name); if (n && n.trim()) { wsUpsert({ id: ws.id, name: n.trim() }); ws.name = n.trim(); afterWorkspaceChange(); } return; }
+  if (v === "remove") {
+    const others = wsList().filter(w => w.id !== "browser");
+    if (!others.length) { toast("Only the default workspace exists. Use File > Delete All Browser Files to clear it."); return; }
+    const id = await pick(others.map(w => ({ label: `${kindIcon(w.kind)} ${w.name}`, detail: kindLabel(w.kind), value: w.id })), { placeholder: "Remove which workspace?" });
+    if (id) removeWorkspace(id);
+  }
+}
+async function newWorkspace() {
+  const n = await prompt2("Name for the new workspace", "");
+  if (!n || !n.trim()) return;
+  const id = "b:" + Date.now().toString(36);
+  wsUpsert({ id, kind: "browser", name: n.trim() });
+  await switchWorkspace(id);
+}
+async function removeWorkspace(id) {
+  const e = wsList().find(w => w.id === id); if (!e || id === "browser") return;
+  let pendingNote = "";
+  if (e.kind === "github" && id === ws.id && gh.pending) pendingNote = ` ${gh.pending} change(s) haven't been pushed and will be lost.`;
+  const what = e.kind === "github" ? "Its local copy is deleted; the repository on GitHub is not touched." : e.kind === "local" ? "The folder on your computer is not touched." : "All its files are deleted from this browser.";
+  const ok = await pick([{ label: "Remove", value: true }, { label: "Cancel", value: false }], { placeholder: `Remove "${e.name}"? ${what}${pendingNote}` });
+  if (!ok) return;
+  if (ws.id === id) { await switchWorkspace("browser"); if (ws.id === id) return; }
+  await kv.del("ws." + id).catch(() => {}); await kv.del(ghMetaKey(id)).catch(() => {}); await kv.del("local.handle." + id).catch(() => {});
+  localStorage.removeItem("codepad.session." + id);
+  wsSaveList(wsList().filter(w => w.id !== id));
+  toast(`Removed "${e.name}".`);
 }
 
 const SKIP_DIRS = new Set([".git", "node_modules", ".next", "dist-cache", "__pycache__", ".venv"]);
@@ -576,26 +658,20 @@ async function openLocalFolder(handle) {
     if (perm !== "granted") return;
   }
   if (!(await confirmDiscard())) return;
-  closeAllTabs(true);
-  ws.kind = "local"; ws.name = handle.name; ws.root = handle;
+  ghStopTimers(); closeAllTabs(true); gh.meta = null;
+  const id = "local:" + handle.name;
+  ws.id = id; ws.kind = "local"; ws.name = handle.name; ws.root = handle;
   ws.files.clear(); ws.dirs.clear(); ws.blobs.clear();
   status("Reading folder...");
   await readTree(handle, "");
-  await kv.set("ws.lastLocal", handle).catch(() => {});
-  localStorage.setItem("codepad.ws", "local");
+  await kv.set("local.handle." + id, handle).catch(() => {});
+  wsUpsert({ id, kind: "local", name: handle.name });
+  localStorage.setItem("codepad.ws", id);
   expanded.clear();
-  afterWorkspaceChange();
+  afterWorkspaceChange(); restoreSession();
   toast(`Opened folder "${handle.name}" (${ws.files.size} files). Saves go straight to disk.`);
 }
-async function switchToBrowser() {
-  if (ws.kind === "browser") return;
-  if (!(await confirmDiscard())) return;
-  closeAllTabs(true);
-  await loadBrowserWorkspace();
-  localStorage.setItem("codepad.ws", "browser");
-  expanded.clear();
-  afterWorkspaceChange();
-}
+async function switchToBrowser() { if (!wsList().some(w => w.id === "browser")) wsUpsert({ ...DEFAULT_WS }); return switchWorkspace("browser"); }
 async function reloadLocal() {
   if (ws.kind !== "local") return;
   ws.files.clear(); ws.dirs.clear();
@@ -610,11 +686,12 @@ async function reloadLocal() {
   status("Folder refreshed");
 }
 function afterWorkspaceChange() {
-  $("#ws-name").textContent = ws.name;
-  $("#sb-ws").textContent = ws.kind === "local" ? "\u{1F4C1} " + ws.name : "\u{1F4BE} Browser";
-  $("#sb-ws").title = ws.kind === "local" ? "Editing a folder on disk. Click to switch." : "Files are stored in this browser. Click to switch.";
-  document.title = (ws.kind === "local" ? ws.name + " - " : "") + "Codepad";
-  $("#cmdbox").textContent = "\u{1F50D} " + (ws.kind === "local" ? ws.name : "Search files") + (isTouch() ? "" : "  (" + kbLabel("Ctrl+P") + ")");
+  $("#ws-name").textContent = ws.name + " \u25BE"; $("#ws-name").title = "Switch workspace";
+  $("#sb-ws").textContent = ws.kind === "local" ? "\u{1F4C1} " + ws.name : ws.kind === "github" ? "\u2442 " + ws.name : "\u{1F4BE} " + ws.name;
+  $("#sb-ws").title = ws.kind === "local" ? "Editing a folder on disk. Click to switch." : ws.kind === "github" ? "Synced with GitHub. Click to switch." : "Files are stored in this browser. Click to switch.";
+  document.title = (ws.id !== "browser" ? ws.name + " - " : "") + "Codepad";
+  $("#sb-sync").classList.toggle("hidden", ws.kind !== "github"); ghUpdateBadge();
+  $("#cmdbox").textContent = "\u{1F50D} " + (ws.id !== "browser" ? ws.name : "Search files") + (isTouch() ? "" : "  (" + kbLabel("Ctrl+P") + ")");
   renderTree();
   if (searchState.q) runSearch();
 }
@@ -825,11 +902,11 @@ function renderBreadcrumbs() {
 
 /* ---------------- session (open tabs) ---------------- */
 const saveSession = debounce(() => {
-  localStorage.setItem("codepad.session." + ws.kind, JSON.stringify({ tabs, active, expanded: [...expanded] }));
+  localStorage.setItem("codepad.session." + ws.id, JSON.stringify({ tabs, active, expanded: [...expanded] }));
 }, 300);
 function restoreSession() {
   try {
-    const s = JSON.parse(localStorage.getItem("codepad.session." + ws.kind) || "null");
+    const s = JSON.parse(localStorage.getItem("codepad.session." + ws.id) || "null");
     if (!s) { if (ws.files.has("README.md")) openFile("README.md", { focus: false }); return; }
     for (const d of s.expanded || []) if (ws.dirs.has(d)) expanded.add(d);
     for (const p of s.tabs || []) if (ws.files.has(p)) tabs.push(p);
@@ -1192,14 +1269,14 @@ function hl(s, idx) {
   for (let i = 0; i < s.length; i++) f.append(set.has(i) ? el("b", {}, s[i]) : s[i]);
   return f;
 }
-function openQuick({ items = [], placeholder = "", value = "", mode = "list", selection, onAccept, onChange, message }) {
+function openQuick({ items = [], placeholder = "", value = "", mode = "list", selection, onAccept, onChange, message, password }) {
   return new Promise(resolve => {
     const input = $("#quick-input");
     const prevFocus = document.activeElement;
     quickState = { items, mode, sel: 0, filtered: [], resolve, onAccept, onChange, prevFocus };
     $("#quick").classList.remove("hidden");
-    input.placeholder = placeholder; input.value = value;
-    $("#quick-msg").classList.toggle("hidden", !message); $("#quick-msg").textContent = message || "";
+    input.placeholder = placeholder; input.value = value; input.type = password ? "password" : "text";
+    $("#quick-msg").classList.toggle("hidden", !message); $("#quick-msg").replaceChildren(message || "");
     input.focus();
     if (selection) input.setSelectionRange(selection[0], selection[1]); else input.select();
     renderQuick();
@@ -1253,8 +1330,11 @@ $("#quick-input").addEventListener("keydown", e => {
   else if (e.key === "ArrowDown") { e.preventDefault(); st.sel = Math.min(st.filtered.length - 1, st.sel + 1); renderQuick(); }
   else if (e.key === "ArrowUp") { e.preventDefault(); st.sel = Math.max(0, st.sel - 1); renderQuick(); }
 });
-$("#quick-input").addEventListener("blur", () => setTimeout(() => { if (quickState && document.activeElement !== $("#quick-input")) closeQuick(null); }, 120));
-const prompt2 = (message, value = "", selection) => openQuick({ mode: "input", placeholder: message, message: message + " (Enter to confirm, Esc to cancel)", value, selection });
+$("#quick").addEventListener("mousedown", e => { if (e.target.closest("a")) return; if (e.target !== $("#quick-input")) e.preventDefault(); });
+// close when focus moves elsewhere in the page (but not when the user switches to another tab, e.g. to create a token)
+$("#quick-input").addEventListener("blur", () => setTimeout(() => { if (quickState && document.hasFocus() && document.activeElement !== $("#quick-input")) closeQuick(null); }, 150));
+addEventListener("focus", () => { if (quickState) $("#quick-input").focus(); });
+const prompt2 = (message, value = "", selection, opts = {}) => openQuick({ mode: "input", placeholder: opts.placeholder || message, message: opts.help || message + " (Enter to confirm, Esc to cancel)", value, selection, password: opts.password });
 const pick = (items, opts = {}) => openQuick({ items, ...opts, mode: "raw" });
 
 function quickOpen(initial = "") {
@@ -1761,6 +1841,303 @@ async function shareForClaude(kind) {
   }
 }
 
+/* ---------------- GitHub sync ---------------- */
+// A "github" workspace is a browser-stored copy of one branch of a repo. The app checks the branch
+// for new commits (on open, when the tab regains focus, and every minute) and pulls changed files.
+// Saved edits are committed and pushed through the GitHub REST API. Nothing goes through a server
+// other than api.github.com, and the token stays in this browser's localStorage.
+const gh = {
+  meta: null,        // { owner, repo, branch, baseSha, baseTreeSha, baseTree: {path: blobSha}, modes: {path: mode}, conflicts: {path: {theirs, theirsSha, binary}} }
+  busy: false, timers: [], lastCheck: 0, pending: 0, error: null,
+};
+const ghToken = () => localStorage.getItem("codepad.gh.token") || "";
+const ghSetToken = t => t ? localStorage.setItem("codepad.gh.token", t.trim()) : localStorage.removeItem("codepad.gh.token");
+const ghSaveMeta = () => kv.set(ghMetaKey(ws.id), gh.meta);
+async function ghApi(path, { method = "GET", body, accept, text } = {}) {
+  const headers = { Accept: accept || "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+  const t = ghToken(); if (t) headers.Authorization = "Bearer " + t;
+  if (body) headers["Content-Type"] = "application/json";
+  let res;
+  try { res = await fetch("https://api.github.com" + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }); }
+  catch (e) { const err = new Error("Can't reach GitHub (offline?)"); err.status = 0; throw err; }
+  if (!res.ok) {
+    let msg = res.statusText; try { msg = (await res.json()).message || msg; } catch {}
+    const err = new Error(msg); err.status = res.status;
+    if (res.status === 401) err.message = "GitHub rejected the token (expired or wrong). Use GitHub: Change Access Token.";
+    if (res.status === 403 && /rate limit/i.test(msg)) err.message = "GitHub rate limit reached. Add a token to raise it, or wait a bit.";
+    throw err;
+  }
+  return text ? res.text() : res.status === 204 ? null : res.json();
+}
+const repoPath = () => `/repos/${gh.meta.owner}/${gh.meta.repo}`;
+async function gitBlobSha(bytes) {
+  const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
+  const all = new Uint8Array(head.length + bytes.length); all.set(head); all.set(bytes, head.length);
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-1", all));
+  return [...h].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+const shaCache = new Map(); // path -> [content, sha]
+async function localSha(path) {
+  if (!ws.files.has(path)) return undefined;
+  const c = ws.files.get(path);
+  const raw = c != null ? c : ws.blobs.get(path);
+  const hit = shaCache.get(path); if (hit && hit[0] === raw) return hit[1];
+  const bytes = c != null ? new TextEncoder().encode(c) : new Uint8Array(await (raw instanceof Blob ? raw : new Blob([raw ?? ""])).arrayBuffer());
+  const sha = await gitBlobSha(bytes); shaCache.set(path, [raw, sha]); return sha;
+}
+async function ghLocalChanges() {
+  const base = gh.meta.baseTree || {}; const up = [], del = [];
+  for (const p of ws.files.keys()) if ((await localSha(p)) !== base[p]) up.push(p);
+  for (const p of Object.keys(base)) if (!ws.files.has(p)) del.push(p);
+  return { up, del };
+}
+const ghUpdateCount = debounce(async () => {
+  if (ws.kind !== "github" || !gh.meta) return;
+  const { up, del } = await ghLocalChanges(); gh.pending = up.length + del.length; ghUpdateBadge();
+}, 300);
+function ghUpdateBadge() {
+  const b = $("#sb-sync"); if (!b) return;
+  if (ws.kind !== "github" || !gh.meta) { b.classList.add("hidden"); return; }
+  const nc = Object.keys(gh.meta.conflicts || {}).length;
+  b.classList.remove("hidden"); b.classList.toggle("busy", gh.busy);
+  b.textContent = `⇅ ${gh.meta.branch}` + (gh.pending ? ` ↑${gh.pending}` : "") + (nc ? ` ⚠${nc}` : "") + (gh.error ? " ✕" : "") + (gh.busy ? " …" : "");
+  b.title = gh.error ? "GitHub sync problem: " + gh.error : `Synced with ${gh.meta.owner}/${gh.meta.repo} (${gh.meta.branch}). ${gh.pending ? gh.pending + " change(s) not pushed yet. " : "Up to date. "}${nc ? nc + " conflict(s) to review. " : ""}Auto push ${settings.ghAutoPush ? "on" : "off"}.`;
+}
+const ghAutoPushSoon = debounce(() => { if (settings.ghAutoPush && ws.kind === "github") ghPush({}); }, 6000);
+function ghLocalChanged() { ghUpdateCount(); ghAutoPushSoon(); }
+
+function b64ToBytes(b64) { const bin = atob(b64.replace(/\s/g, "")); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function bytesToB64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function decodeBlob(bytes, path) {
+  const binary = bytes.length > MAX_TEXT || bytes.subarray(0, 8000).includes(0);
+  if (binary) return { binary: true, blob: new Blob([bytes], { type: mimeFor(path) }) };
+  return { binary: false, text: new TextDecoder().decode(bytes) };
+}
+async function ghFetchBlob(sha, path) { const j = await ghApi(`${repoPath()}/git/blobs/${sha}`); return decodeBlob(b64ToBytes(j.content || ""), path); }
+async function pool(items, n, fn) { const out = []; let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k], k); } })); return out; }
+async function ghHead() { return (await ghApi(`${repoPath()}/commits/${encodeURIComponent(gh.meta.branch)}`, { accept: "application/vnd.github.sha", text: true })).trim(); }
+
+function applyFileFromRemote(path, data) {
+  if (data.binary) { addFileEntry(path, null); ws.blobs.set(path, data.blob); }
+  else { addFileEntry(path, data.text); ws.blobs.delete(path); }
+  const m = models.get(path);
+  if (m && !data.binary) { if (m.getValue() !== data.text) m.setValue(data.text); markSaved(path); }
+}
+async function ghPull({ manual = false, quiet = false } = {}) {
+  if (!gh.meta || ws.kind !== "github" || gh.busy) return { changed: 0 };
+  gh.busy = true; gh.error = null; ghUpdateBadge();
+  try {
+    // make sure edits sitting in open editors are part of the comparison
+    for (const p of tabs) if (isDirty(p)) await saveFile(p, true);
+    let head;
+    try { head = await ghHead(); }
+    catch (e) { if (e.status === 409) { if (manual) toast("This repository is empty. Add a README on GitHub first, then sync."); return { changed: 0 }; } throw e; }
+    gh.lastCheck = Date.now();
+    if (head === gh.meta.baseSha) { if (manual) status("Already up to date with GitHub"); return { changed: 0 }; }
+    const commit = await ghApi(`${repoPath()}/git/commits/${head}`);
+    const tree = await ghApi(`${repoPath()}/git/trees/${commit.tree.sha}?recursive=1`);
+    if (tree.truncated) toast("This repository is very large; only part of it was loaded.", "error", 8000);
+    const remote = new Map(), modes = {};
+    for (const t of tree.tree) if (t.type === "blob" && t.mode !== "120000") { remote.set(t.path, t.sha); modes[t.path] = t.mode; }
+    const base = gh.meta.baseTree || {};
+    const paths = new Set([...remote.keys(), ...Object.keys(base)]);
+    const toFetch = [], toDelete = [], conflicts = [];
+    for (const p of paths) {
+      const b = base[p], r = remote.get(p);
+      if (r === b) continue;                       // GitHub didn't change it
+      const l = await localSha(p);
+      if (l === r) continue;                       // already identical
+      const dirtyEditor = isDirty(p);
+      if (l === b && !dirtyEditor) { r ? toFetch.push(p) : toDelete.push(p); }
+      else if (r) conflicts.push(p);               // both sides changed it
+      // remote deleted but we edited it: keep ours (it will be re-added on push)
+    }
+    const fetched = await pool([...toFetch, ...conflicts], 6, p => ghFetchBlob(remote.get(p), p));
+    toFetch.forEach((p, i) => applyFileFromRemote(p, fetched[i]));
+    gh.meta.conflicts = gh.meta.conflicts || {};
+    conflicts.forEach((p, i) => {
+      const d = fetched[toFetch.length + i];
+      if (ws.files.has(p) || models.has(p)) gh.meta.conflicts[p] = { theirs: d.binary ? null : d.text, theirsBlob: d.binary ? d.blob : null, theirsSha: remote.get(p) };
+      else applyFileFromRemote(p, d); // deleted here, changed there: take theirs
+    });
+    for (const p of toDelete) { ws.files.delete(p); ws.blobs.delete(p); if (tabs.includes(p)) await closeTab(p, true); }
+    // tidy folders that became empty because of remote deletions
+    for (const d of [...ws.dirs]) if (![...ws.files.keys()].some(f => under(f, d)) && Object.keys(base).some(f => under(f, d))) ws.dirs.delete(d);
+    gh.meta.baseSha = head; gh.meta.baseTreeSha = commit.tree.sha; gh.meta.baseTree = Object.fromEntries(remote); gh.meta.modes = modes;
+    await ghSaveMeta(); persistBrowser();
+    renderTree(); if (active && !ws.files.has(active)) activate(tabs[0] || null);
+    const n = toFetch.length + toDelete.length;
+    if (n && !quiet) toast(`Pulled ${n} change${n > 1 ? "s" : ""} from GitHub (${commit.message.split("\n")[0].slice(0, 60)}).`);
+    if (conflicts.length) toast(el("span", {}, `${conflicts.length} file(s) changed both here and on GitHub. `, el("a", { href: "#", style: "color:var(--accent2)", onclick: e => { e.preventDefault(); ghReviewConflicts(); } }, "Review")), "error", 12000);
+    return { changed: n, conflicts: conflicts.length };
+  } catch (e) { gh.error = e.message; if (manual || e.status === 401) toast("GitHub pull failed: " + e.message, "error", 7000); return { changed: 0, error: e }; }
+  finally { gh.busy = false; ghUpdateCount(); ghUpdateBadge(); }
+}
+async function ghPush({ manual = false, ask = false, retry = true } = {}) {
+  if (!gh.meta || ws.kind !== "github") return;
+  if (gh.busy) { if (manual) toast("Sync already in progress"); else ghAutoPushSoon(); return; }
+  if (!ghToken()) { if (manual) { const t = await ghAskToken(); if (!t) return; ghSetToken(t); } else return; }
+  for (const p of tabs) if (isDirty(p)) await saveFile(p, true);
+  const nc = Object.keys(gh.meta.conflicts || {}).length;
+  if (nc) { if (manual) toast(`Resolve ${nc} conflict(s) before pushing.`, "error"); else gh.error = "conflicts to review"; ghUpdateBadge(); return; }
+  let { up, del } = await ghLocalChanges();
+  if (!up.length && !del.length) { if (manual) status("Nothing to push"); return; }
+  const names = [...up, ...del].map(basename);
+  let message = `Update ${names.length <= 3 ? names.join(", ") : names.length + " files"}` + (del.length && !up.length ? " (delete)" : "");
+  if (ask) { const m = await prompt2("Commit message", message); if (m == null || !m.trim()) return; message = m.trim(); }
+  gh.busy = true; gh.error = null; ghUpdateBadge();
+  try {
+    const head = await ghHead();
+    if (head !== gh.meta.baseSha) {
+      gh.busy = false;
+      const r = await ghPull({ quiet: false });
+      if (r.error || r.conflicts) return;
+      gh.busy = true; ghUpdateBadge();
+      ({ up, del } = await ghLocalChanges());
+      if (!up.length && !del.length) return;
+    }
+    const entries = await pool(up, 4, async p => {
+      const c = ws.files.get(p); const mode = (gh.meta.modes || {})[p] || "100644";
+      if (c != null) return { path: p, mode, type: "blob", content: c };
+      const bytes = new Uint8Array(await ws.blobs.get(p).arrayBuffer());
+      const blob = await ghApi(`${repoPath()}/git/blobs`, { method: "POST", body: { content: bytesToB64(bytes), encoding: "base64" } });
+      return { path: p, mode, type: "blob", sha: blob.sha };
+    });
+    for (const p of del) entries.push({ path: p, mode: "100644", type: "blob", sha: null });
+    const tree = await ghApi(`${repoPath()}/git/trees`, { method: "POST", body: { base_tree: gh.meta.baseTreeSha, tree: entries } });
+    const commit = await ghApi(`${repoPath()}/git/commits`, { method: "POST", body: { message, tree: tree.sha, parents: [gh.meta.baseSha] } });
+    try { await ghApi(`${repoPath()}/git/refs/heads/${encodeURIComponent(gh.meta.branch)}`, { method: "PATCH", body: { sha: commit.sha, force: false } }); }
+    catch (e) {
+      if (e.status === 422 && retry) { gh.busy = false; const r = await ghPull({}); if (!r.error && !r.conflicts) return ghPush({ manual, retry: false }); return; }
+      throw e;
+    }
+    gh.meta.baseSha = commit.sha; gh.meta.baseTreeSha = tree.sha;
+    for (const p of up) gh.meta.baseTree[p] = await localSha(p);
+    for (const p of del) delete gh.meta.baseTree[p];
+    await ghSaveMeta();
+    status(`Pushed to GitHub: ${message}`);
+    if (manual) toast(`Pushed ${up.length + del.length} change(s) to ${gh.meta.branch}.`);
+  } catch (e) {
+    gh.error = e.message;
+    if (e.status === 403 || e.status === 404) gh.error = "This token can't write to the repo. It needs Contents: Read and write.";
+    toast("GitHub push failed: " + gh.error, "error", 8000);
+  } finally { gh.busy = false; ghUpdateCount(); ghUpdateBadge(); }
+}
+async function ghSync(opts = {}) { const r = await ghPull(opts); if (!r.error && !r.conflicts) await ghPush(opts); }
+
+function ghTokenHelp() {
+  const url = "https://github.com/settings/personal-access-tokens/new";
+  return el("span", {}, "Paste a fine-grained token. Create one at ", el("a", { href: url, target: "_blank", rel: "noopener", style: "color:var(--accent2)" }, "github.com/settings/personal-access-tokens"),
+    ": choose Only select repositories, pick this repo, and give Contents: Read and write. It is stored only in this browser. Leave empty for read-only access to a public repo.");
+}
+const ghAskToken = () => prompt2("GitHub token", ghToken(), null, { password: true, placeholder: "github_pat_... (Enter to confirm, Esc to cancel)", help: ghTokenHelp() });
+function parseRepo(s) {
+  s = s.trim().replace(/\.git$/, "").replace(/\/$/, "");
+  const m = s.match(/github\.com[/:]([^/\s]+)\/([^/\s#?]+)(?:\/tree\/([^?#]+))?/) || s.match(/^([\w.-]+)\/([\w.-]+)$/);
+  return m ? { owner: m[1], repo: m[2], branch: m[3] ? decodeURIComponent(m[3]) : null } : null;
+}
+async function ghConnect() {
+  const input = await prompt2("GitHub repository (owner/name or URL)", gh.meta ? `${gh.meta.owner}/${gh.meta.repo}` : "");
+  if (!input) return;
+  const target = parseRepo(input); if (!target) { toast("That doesn't look like owner/name or a GitHub URL.", "error"); return; }
+  const tok = await ghAskToken(); if (tok == null) return; ghSetToken(tok);
+  const prevMeta = gh.meta; gh.meta = { owner: target.owner, repo: target.repo, branch: "" };
+  let info;
+  try { status("Checking repository..."); info = await ghApi(repoPath()); }
+  catch (e) { gh.meta = prevMeta; toast(e.status === 404 ? "Repository not found. If it's private, the token must have access to it." : "GitHub: " + e.message, "error", 8000); return; }
+  let branch = target.branch;
+  if (!branch) {
+    let branches = [];
+    try { branches = (await ghApi(`${repoPath()}/branches?per_page=100`)).map(b => b.name); } catch {}
+    branches.sort((a, b) => (b === info.default_branch) - (a === info.default_branch));
+    branch = branches.length > 1 ? await pick(branches.map(b => ({ label: b, detail: b === info.default_branch ? "default" : "", value: b })), { placeholder: "Which branch?" }) : info.default_branch;
+    if (!branch) { gh.meta = prevMeta; return; }
+  }
+  gh.meta = prevMeta;
+  const id = `gh:${info.owner.login}/${info.name}@${branch}`;
+  const existing = wsList().find(w => w.id === id || (w.id === "github" && ws.id === "github" && gh.meta && gh.meta.owner === info.owner.login && gh.meta.repo === info.name && gh.meta.branch === branch));
+  if (existing) { if (existing.id !== ws.id) await switchWorkspace(existing.id); else ghSync({ manual: true }); return; }
+  if (!(await confirmDiscard())) return;
+  ghStopTimers(); closeAllTabs(true);
+  const name = `${info.owner.login}/${info.name}` + (branch !== info.default_branch ? ` @${branch}` : "");
+  const entry = wsUpsert({ id, kind: "github", name });
+  await kv.set(ghMetaKey(id), { owner: info.owner.login, repo: info.name, branch, baseSha: null, baseTreeSha: null, baseTree: {}, modes: {}, conflicts: {} });
+  await kv.del("ws." + id).catch(() => {});
+  await loadStoredWorkspace(entry);
+  localStorage.setItem("codepad.ws", id);
+  expanded.clear(); afterWorkspaceChange();
+  if (!info.permissions || !info.permissions.push) toast(ghToken() ? "This token can only read this repo, so changes won't be pushed." : "No token: you can read and edit, but changes won't be pushed until you add one.", "info", 8000);
+  const r = await ghPull({ manual: true, quiet: true });
+  if (!r.error) toast(`Connected to ${name}, ${ws.files.size} files.${settings.ghAutoPush ? " Saved changes are pushed automatically." : ""}`);
+  restoreSession(); ghStartTimers();
+}
+async function ghDisconnect() { return removeWorkspace(ws.id); }
+function ghMenu() {
+  const r = $("#sb-sync").getBoundingClientRect(); const nc = Object.keys(gh.meta.conflicts || {}).length;
+  showMenu(r.left, r.top - 8, [
+    { label: "Sync now", run: () => ghSync({ manual: true }) },
+    { label: "Commit and push...", run: () => ghPush({ manual: true, ask: true }) },
+    { label: "Pull", run: () => ghPull({ manual: true }) },
+    ...(nc ? [{ label: `Review ${nc} conflict(s)`, run: ghReviewConflicts }] : []),
+    "-", { label: `Auto push on save: ${settings.ghAutoPush ? "on" : "off"}`, run: () => runCommand("github.autopush") },
+    { label: "Open on GitHub", run: () => runCommand("github.open") },
+    { label: "Change token...", run: () => runCommand("github.token") },
+    { label: "Disconnect...", run: ghDisconnect },
+  ]);
+  // keep the menu on screen above the status bar
+  const m = $("#ctx"); const mr = m.getBoundingClientRect(); m.style.top = Math.max(4, r.top - mr.height - 4) + "px";
+}
+function ghStartTimers() {
+  ghStopTimers();
+  gh.timers.push(setInterval(() => { if (document.visibilityState === "visible" && ws.kind === "github") ghPull({}); }, 60000));
+}
+function ghStopTimers() { gh.timers.forEach(clearInterval); gh.timers = []; }
+const ghCheckOnFocus = () => { if (ws.kind === "github" && document.visibilityState === "visible" && Date.now() - gh.lastCheck > 15000) ghPull({}); };
+document.addEventListener("visibilitychange", ghCheckOnFocus);
+addEventListener("focus", ghCheckOnFocus);
+
+// ---- conflicts ----
+async function ghReviewConflicts() {
+  const list = Object.keys((gh.meta && gh.meta.conflicts) || {});
+  if (!list.length) { toast("No conflicts."); return; }
+  const p = list.length === 1 ? list[0] : await pick(list.map(x => ({ label: x, value: x })), { placeholder: "Changed both here and on GitHub. Pick a file to compare." });
+  if (p) openDiff(p);
+}
+let diffEditor = null, diffPath = null;
+function openDiff(p) {
+  const c = gh.meta.conflicts[p]; if (!c) return;
+  diffPath = p;
+  $("#diff").classList.remove("hidden"); $("#diff-title").textContent = p;
+  if (c.theirs == null) { $("#diff-host").replaceChildren(el("div", { style: "padding:20px;color:var(--fg2)" }, "This is a binary file, so it can't be compared. Choose which version to keep.")); return; }
+  if (!diffEditor || !$("#diff-host").contains(diffEditor.getContainerDomNode())) {
+    $("#diff-host").replaceChildren();
+    diffEditor = monaco.editor.createDiffEditor($("#diff-host"), { automaticLayout: true, renderSideBySide: innerWidth > 700, originalEditable: false, fontSize: settings.fontSize, minimap: { enabled: false } });
+  }
+  const theirs = monaco.editor.createModel(c.theirs, languageFor(p));
+  const old = diffEditor.getModel(); 
+  diffEditor.setModel({ original: theirs, modified: getModel(p) });
+  if (old && old.original) old.original.dispose();
+}
+function closeDiff() {
+  $("#diff").classList.add("hidden");
+  if (diffEditor) { const m = diffEditor.getModel(); diffEditor.setModel(null); if (m && m.original) m.original.dispose(); }
+  if (diffPath && isDirty(diffPath)) saveFile(diffPath, true);
+  diffPath = null; ghUpdateBadge(); if (editor) editor.layout();
+}
+async function resolveConflict(p, useTheirs) {
+  const c = gh.meta.conflicts[p]; if (!c) return;
+  if (useTheirs) applyFileFromRemote(p, c.theirs != null ? { binary: false, text: c.theirs } : { binary: true, blob: c.theirsBlob });
+  else if (isDirty(p)) await saveFile(p, true);
+  delete gh.meta.conflicts[p]; await ghSaveMeta(); persistBrowser();
+  const left = Object.keys(gh.meta.conflicts).length;
+  closeDiff();
+  if (left) ghReviewConflicts(); else { gh.error = null; toast("All conflicts resolved."); ghAutoPushSoon(); }
+}
+$("#diff-close").addEventListener("click", closeDiff);
+$("#diff-mine").addEventListener("click", () => resolveConflict(diffPath, false));
+$("#diff-theirs").addEventListener("click", () => resolveConflict(diffPath, true));
+
+
 /* ---------------- status bar ---------------- */
 function updateStatus() {
   const m = editor && editor.getModel();
@@ -1775,11 +2152,8 @@ function updateStatus() {
   const lang = monaco.languages.getLanguages().find(l => l.id === m.getLanguageId());
   $("#sb-lang").textContent = (lang && lang.aliases && lang.aliases[0]) || m.getLanguageId();
 }
-$("#sb-ws").addEventListener("click", () => pick([
-  { label: "Browser storage", detail: "files saved inside this browser", value: "b" },
-  { label: "Open a folder on this computer...", detail: "Chrome / Edge", value: "l" },
-  ...(ws.kind === "local" ? [{ label: "Reload folder from disk", value: "r" }] : []),
-], { placeholder: "Choose where files live" }).then(v => v === "b" ? switchToBrowser() : v === "l" ? openLocalFolder() : v === "r" ? reloadLocal() : 0));
+$("#sb-ws").addEventListener("click", () => workspacePicker());
+$("#ws-name").addEventListener("click", () => workspacePicker());
 
 /* ---------------- commands ---------------- */
 function gotoLine(s) {
@@ -1811,7 +2185,7 @@ const COMMANDS = [
   { id: "workspace.exportZip", title: "File: Download Workspace as .zip", run: exportZip },
   { id: "workspace.reset", title: "File: Delete All Browser Files and Restore Sample", when: () => ws.kind === "browser", run: async () => {
     const ok = await pick([{ label: "Delete everything", value: true }, { label: "Cancel", value: false }], { placeholder: "Delete every file stored in this browser and restore the sample project?" });
-    if (!ok) return; closeAllTabs(true); await kv.del("ws.browser"); localStorage.removeItem("codepad.session.browser"); await loadBrowserWorkspace(); expanded.clear(); afterWorkspaceChange(); } },
+    if (!ok) return; closeAllTabs(true); await kv.del(storeKey()); localStorage.removeItem("codepad.session." + ws.id); await loadStoredWorkspace(wsList().find(w => w.id === ws.id) || DEFAULT_WS); expanded.clear(); afterWorkspaceChange(); } },
   { id: "explorer.collapse", title: "Explorer: Collapse All Folders", run: () => { expanded.clear(); renderTree(); saveSession(); } },
   { id: "explorer.more", title: "Explorer: More Actions", hidden: true, run: () => { const r = $('[data-cmd="explorer.more"]').getBoundingClientRect(); showMenu(r.left, r.bottom, ["workspace.openFolder", "workspace.refresh", "workspace.browser", "-", "workspace.import", "workspace.importZip", "workspace.exportZip", "-", "workspace.reset"].map(id => id === "-" ? "-" : (c => c && (!c.when || c.when()) && { label: c.title.replace(/^[^:]+: /, ""), run: () => runCommand(id) })(COMMANDS.find(c => c.id === id))).filter(Boolean)); } },
   { id: "view.explorer", title: "View: Show Explorer", kb: "Ctrl+Shift+E", run: () => showView("explorer") },
@@ -1835,6 +2209,18 @@ const COMMANDS = [
   { id: "share.file", title: "Copy for Claude: Current File", run: () => shareForClaude("file") },
   { id: "share.project", title: "Copy for Claude: Whole Project", run: () => shareForClaude("project") },
   { id: "share.debug", title: "Copy for Claude: Errors and Debug Info", run: () => shareForClaude("debug") },
+  { id: "workspace.switch", title: "File: Switch Workspace...", kb: "Ctrl+Alt+O", run: () => workspacePicker() },
+  { id: "workspace.new", title: "File: New Browser Workspace...", run: () => newWorkspace() },
+  { id: "github.connect", title: "GitHub: Connect Repository...", run: () => ghConnect() },
+  { id: "github.sync", title: "GitHub: Sync Now (pull then push)", when: () => ws.kind === "github", run: () => ghSync({ manual: true }) },
+  { id: "github.pull", title: "GitHub: Pull", when: () => ws.kind === "github", run: () => ghPull({ manual: true }) },
+  { id: "github.push", title: "GitHub: Commit and Push...", when: () => ws.kind === "github", run: () => ghPush({ manual: true, ask: true }) },
+  { id: "github.conflicts", title: "GitHub: Review Conflicts", when: () => ws.kind === "github", run: () => ghReviewConflicts() },
+  { id: "github.open", title: "GitHub: Open Repository on GitHub", when: () => !!gh.meta, run: () => window.open(`https://github.com/${gh.meta.owner}/${gh.meta.repo}/tree/${encodeURIComponent(gh.meta.branch)}`, "_blank") },
+  { id: "github.token", title: "GitHub: Change Access Token...", when: () => !!gh.meta, run: () => ghAskToken().then(t => { if (t != null) { ghSetToken(t); ghSync({ manual: true }); } }) },
+  { id: "github.autopush", title: "GitHub: Toggle Auto Push on Save", when: () => ws.kind === "github", run: () => { settings.ghAutoPush = !settings.ghAutoPush; saveSettings(); toast("Auto push " + (settings.ghAutoPush ? "on" : "off")); ghUpdateBadge(); } },
+  { id: "github.disconnect", title: "GitHub: Disconnect Repository", when: () => !!gh.meta, run: () => ghDisconnect() },
+  { id: "github.menu", title: "GitHub", hidden: true, run: () => ghMenu() },
   { id: "drawer.toggle", title: "View: Toggle Files Drawer", hidden: true, run: toggleSidebar },
   { id: "touch.menu", title: "More", hidden: true, run: () => { const r = $('[data-cmd="touch.menu"]').getBoundingClientRect(); showMenu(r.right, r.bottom + 4, [
     { label: "Copy for Claude...", run: () => shareForClaude() }, { label: "Commands...", run: commandPalette }, { label: "New file...", run: () => runCommand("file.new") }, { label: "Save", run: () => runCommand("file.save") },
@@ -1875,6 +2261,7 @@ addEventListener("keydown", e => {
       || hit(k === ",", "view.settings") || hit(k === "g", "editor.gotoLine") || hit(k === "=" || k === "+", "zoom.in") || hit(k === "-", "zoom.out") || hit(k === "0", "zoom.reset")) return;
   }
   if (mod && e.altKey && hit(k === "s" || e.code === "KeyS", "file.saveAll")) return;
+  if (mod && e.altKey && hit(e.code === "KeyO", "workspace.switch")) return;
   if (e.altKey && !mod && !e.shiftKey) {
     if (hit(e.code === "KeyN", "file.new") || hit(e.code === "KeyW", "tab.close") || hit(e.code === "BracketRight", "tab.next") || hit(e.code === "BracketLeft", "tab.prev") || hit(e.code === "KeyZ", "editor.wrap")) return;
   }
@@ -2211,11 +2598,13 @@ const syncScriptModels = debounce(() => {
 // While the fingers move, the editor is scaled with a GPU transform (perfectly smooth).
 // When the gesture ends the real font size is committed once and the scroll position is
 // corrected so the code under the fingers stays put. Nothing else gets the touches meanwhile.
-const ZOOM_MIN = 5, ZOOM_MAX = 48;
+const ZOOM_MIN = 6, ZOOM_MAX = 48;
 const saveSettingsSoon = debounce(saveSettings, 400);
 const zoomLabel = size => "\u{1F50D} " + Math.round(size / DEFAULT_SETTINGS.fontSize * 100) + "%";
-const clampSize = v => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(v * 4) / 4));
-let gz = null;
+const clampSize = v => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(v * 10) / 10));
+let gz = null, zoomRaf = 0;
+// The editor's real font size follows the fingers every animation frame (no CSS scaling, which
+// some browsers render incorrectly), keeping the line under the fingers in place.
 function zoomStart(clientX, clientY) {
   if (gz || !editor) return;
   const host = $("#editor"), r = host.getBoundingClientRect();
@@ -2227,39 +2616,46 @@ function zoomStart(clientX, clientY) {
     const t = editor.getTargetAtClientPoint(r.left + r.width / 2, r.top + oy);
     if (t && t.position) { line = t.position.lineNumber; frac = (y - editor.getTopForLineNumber(line)) / lh0; }
   }
-  gz = { base: settings.fontSize, scale: 1, ox, oy, line, frac, lh0, sl: editor.getScrollLeft() };
-  host.style.transformOrigin = `${ox}px ${oy}px`;
-  host.classList.add("zooming"); document.body.classList.add("zooming");
+  gz = { base: settings.fontSize, size: settings.fontSize, ox, oy, line, frac, lh0, sl: editor.getScrollLeft() };
+  document.body.classList.add("zooming");
+}
+function applyLiveZoom() {
+  zoomRaf = 0; if (!gz) return;
+  const size = Math.round(gz.size * 10) / 10;
+  if (size === editor.getOption(monaco.editor.EditorOption.fontSize)) return;
+  editor.updateOptions({ fontSize: size });
+  anchorScroll(gz);
+}
+function anchorScroll(g) {
+  if (!g || !g.line || !editor.getModel()) return;
+  const lh1 = editor.getOption(monaco.editor.EditorOption.lineHeight);
+  editor.setScrollTop(editor.getTopForLineNumber(g.line) + g.frac * lh1 - g.oy);
+  editor.setScrollLeft(Math.max(0, (g.sl + g.ox) * (lh1 / g.lh0) - g.ox));
 }
 function zoomUpdate(scale) {
   if (!gz) return;
-  const size = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, gz.base * scale));
-  gz.scale = size / gz.base;
-  $("#editor").style.transform = `scale(${gz.scale})`;
-  $("#sb-zoom").textContent = zoomLabel(size);
+  gz.size = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, gz.base * scale));
+  $("#sb-zoom").textContent = zoomLabel(gz.size);
+  if (!zoomRaf) zoomRaf = requestAnimationFrame(applyLiveZoom);
 }
 function zoomEnd() {
   if (!gz) return;
   const g = gz; gz = null;
-  const host = $("#editor");
-  commitZoom(clampSize(g.base * g.scale), g);
-  host.style.transform = ""; host.classList.remove("zooming"); document.body.classList.remove("zooming");
+  if (zoomRaf) { cancelAnimationFrame(zoomRaf); zoomRaf = 0; }
+  commitZoom(g.size, g);
+  document.body.classList.remove("zooming");
 }
 function commitZoom(size, g) {
   size = clampSize(size);
-  if (size !== settings.fontSize) { settings.fontSize = size; applyEditorSettings(); saveSettingsSoon(); }
-  if (g && g.line && editor.getModel()) {
-    const lh1 = editor.getOption(monaco.editor.EditorOption.lineHeight);
-    editor.setScrollTop(editor.getTopForLineNumber(g.line) + g.frac * lh1 - g.oy);
-    editor.setScrollLeft(Math.max(0, (g.sl + g.ox) * (lh1 / g.lh0) - g.ox));
-  }
+  settings.fontSize = size; applyEditorSettings(); saveSettingsSoon();
+  anchorScroll(g);
   $("#sb-zoom").textContent = zoomLabel(settings.fontSize);
 }
 function setZoom(size) { // buttons / keyboard: anchor at the middle of the editor
   if (!editor) { settings.fontSize = clampSize(size); return; }
   const r = $("#editor").getBoundingClientRect();
   zoomStart(r.left + r.width / 2, r.top + r.height / 2);
-  const g = gz; gz = null; $("#editor").classList.remove("zooming"); document.body.classList.remove("zooming");
+  const g = gz; gz = null; document.body.classList.remove("zooming");
   commitZoom(size, g);
   status(`Zoom ${Math.round(settings.fontSize / DEFAULT_SETTINGS.fontSize * 100)}%`);
 }
@@ -2385,15 +2781,30 @@ longPress($("#tree")); longPress($("#tabs"));
   editor.onDidChangeModelLanguage(updateStatus);
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveFile());
 
-  const wantLocal = localStorage.getItem("codepad.ws") === "local";
-  await loadBrowserWorkspace();
+  // workspaces: migrate the single-workspace layout of earlier versions
+  if (!localStorage.getItem(WS_LIST_KEY)) {
+    const list = [{ ...DEFAULT_WS }];
+    const legacy = await kv.get("gh.meta").catch(() => null);
+    if (legacy) list.push({ id: "github", kind: "github", name: `${legacy.owner}/${legacy.repo}` });
+    const lh = await kv.get("ws.lastLocal").catch(() => null);
+    if (lh) { list.push({ id: "local:" + lh.name, kind: "local", name: lh.name }); await kv.set("local.handle.local:" + lh.name, lh).catch(() => {}); }
+    wsSaveList(list);
+    const cur = localStorage.getItem("codepad.ws");
+    if (cur === "local" && lh) localStorage.setItem("codepad.ws", "local:" + lh.name);
+  }
+  const list = wsList();
+  const wanted = list.find(w => w.id === (localStorage.getItem("codepad.ws") || "browser"));
+  const start = wanted && wanted.kind !== "local" ? wanted : list.find(w => w.id === "browser") || DEFAULT_WS;
+  await loadStoredWorkspace(start);
   afterWorkspaceChange();
   showView("explorer");
   if (isTouch()) openDrawer(false);
   restoreSession();
   $("#loading").remove();
-  if (wantLocal) {
-    const h = await kv.get("ws.lastLocal").catch(() => null);
+  if (start.kind === "github") { ghStartTimers(); ghPull({}); ghUpdateCount(); }
+  if (wanted && wanted.kind === "local") {
+    // browsers need a click before a folder can be reopened
+    const h = await kv.get("local.handle." + wanted.id).catch(() => null);
     if (h) toast(el("span", {}, `Last time you edited the folder "${h.name}". `, el("a", { href: "#", style: "color:var(--accent2)", onclick: e => { e.preventDefault(); openLocalFolder(h); } }, "Reopen it")), "info", 10000);
   }
 })();
