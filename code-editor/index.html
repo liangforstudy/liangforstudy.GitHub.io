@@ -1586,7 +1586,14 @@ async function rewriteCssUrls(css, from, resolve, blobUrl) {
 }
 let previewFor = null;
 async function markdownHtml(src) {
-  if (!window.marked) await new Promise((res, rej) => { const s = el("script", { src: MARKED_URL }); s.onload = res; s.onerror = rej; document.head.append(s); }).catch(() => {});
+  if (!window.marked) {
+    // Monaco's AMD loader defines window.define, which makes the library register as an AMD module
+    // instead of setting window.marked. Hide define while it loads.
+    const amd = window.define; window.define = undefined;
+    await new Promise((res, rej) => { const s = el("script", { src: MARKED_URL }); s.onload = res; s.onerror = rej; document.head.append(s); }).catch(() => {});
+    window.define = amd;
+    if (!window.marked) toast("Couldn't load the Markdown renderer (offline?). Showing plain text.", "error");
+  }
   const body = window.marked ? marked.parse(src) : "<pre>" + src.replace(/[&<]/g, c => c === "&" ? "&amp;" : "&lt;") + "</pre>";
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:15px/1.6 system-ui,sans-serif;max-width:820px;margin:0 auto;padding:24px;color:#24242e}pre{background:#f3f2f8;padding:12px;border-radius:6px;overflow:auto}code{background:#f3f2f8;padding:2px 4px;border-radius:4px;font-size:90%}pre code{background:none;padding:0}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}blockquote{border-left:4px solid #ccc;margin:0;padding-left:14px;color:#666}a{color:#6a46f0}</style></head><body>${body}</body></html>`;
 }
