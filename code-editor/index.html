@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Codepad</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237c5cff'/%3E%3Cpath d='M12 10l-6 6 6 6M20 10l6 6-6 6' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
@@ -32,7 +34,7 @@ input:focus, select:focus { border-color: var(--accent); }
 ::-webkit-scrollbar-thumb { background: rgba(128,128,150,.3); border-radius: 5px; }
 .hidden { display: none !important; }
 
-#app { display: grid; grid-template-rows: 32px 1fr 22px; height: 100vh; }
+#app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 32px 1fr auto 22px; height: 100vh; height: 100dvh; }
 #titlebar { display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--bg2); border-bottom: 1px solid var(--border); user-select: none; }
 #titlebar .logo { width: 18px; height: 18px; margin-right: 6px; }
 #titlebar .menu { padding: 4px 8px; border-radius: 4px; color: var(--fg2); }
@@ -149,6 +151,10 @@ kbd { font: 11px var(--mono); background: var(--bg4); border: 1px solid var(--bo
 #console .l-warn { color: var(--warn); }
 #console .l-info { color: var(--fg2); }
 #console .l-sys { color: var(--accent2); }
+#console .explain { font: 12.5px/1.5 var(--font); color: var(--fg); background: var(--bg3); border-left: 3px solid var(--warn); border-radius: 4px; padding: 6px 10px; margin: 3px 0 8px; white-space: normal; }
+#console .explain .ex-t { font-weight: 600; }
+#console .explain .ex-fix { color: var(--fg2); }
+#console .explain a { color: var(--accent2); display: inline-block; margin-top: 3px; }
 #console-input { display: flex; align-items: center; border-top: 1px solid var(--border); padding: 0 12px; font: 12px var(--mono); color: var(--accent2); }
 #console-input input { flex: 1; border: 0; background: none; font: 12px var(--mono); padding: 6px; }
 #panel-sash { height: 4px; cursor: row-resize; margin-top: -2px; position: relative; z-index: 2; }
@@ -183,23 +189,80 @@ kbd { font: 11px var(--mono); background: var(--bg4); border: 1px solid var(--bo
 @keyframes tin { from { transform: translateY(8px); opacity: 0; } }
 
 #loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 500; color: var(--fg2); }
-@media (max-width: 700px) {
-  #sidebar { position: absolute; z-index: 50; top: 32px; bottom: 22px; left: 46px; box-shadow: 4px 0 20px rgba(0,0,0,.4); }
-  #preview-pane { position: absolute; inset: 32px 0 22px 46px; width: auto; z-index: 40; }
-  #titlebar .menu { display: none; }
-}
+.touch-only { display: none !important; }
+#scrim { display: none; }
+#keys { display: none; }
+#editor-wrap { overflow: hidden; }
+#editor.zooming { will-change: transform; }
+body.zooming * { pointer-events: none !important; }
+
+/* ---------- touch layout ---------- */
+body.touch .touch-only { display: inherit !important; }
+body.touch .desk-only { display: none !important; }
+body.touch #app { grid-template-rows: calc(48px + env(safe-area-inset-top)) 1fr auto calc(28px + env(safe-area-inset-bottom)); }
+body.touch { font-size: 15px; -webkit-tap-highlight-color: transparent; }
+body.touch #titlebar { padding: env(safe-area-inset-top) 6px 0; gap: 2px; }
+body.touch #titlebar .logo, body.touch #titlebar .menu { display: none; }
+body.touch #titlebar .cmdbox { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 10px; font-size: 14px; text-align: left; }
+body.touch .iconbtn { width: 42px; height: 42px; border-radius: 10px; }
+body.touch .iconbtn svg { width: 20px; height: 20px; }
+body.touch #activity, body.touch #sash { display: none !important; }
+body.touch #sidebar { position: fixed; z-index: 60; top: 0; bottom: 0; left: 0; width: min(88vw, 360px) !important; max-width: none; display: flex !important;
+  padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); transform: translateX(-102%); transition: transform .22s ease; box-shadow: 6px 0 30px rgba(0,0,0,.5); }
+body.touch #sidebar.open { transform: none; }
+body.touch #scrim { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .22s; }
+body.touch #scrim.open { opacity: 1; pointer-events: auto; }
+#drawer-tabs { display: flex; gap: 4px; padding: 8px 10px 4px; }
+#drawer-tabs button { flex: 1; padding: 9px 4px; border-radius: 10px; color: var(--fg2); background: var(--bg3); font-size: 14px; }
+#drawer-tabs button.active { background: var(--accent); color: #fff; }
+body.touch .side-head { height: 46px; font-size: 12px; }
+body.touch .row { height: 40px; font-size: 15px; }
+body.touch .row .tw { width: 24px; font-size: 12px; }
+body.touch .sr-file, body.touch .sr-hit { padding-top: 9px; padding-bottom: 9px; }
+body.touch input, body.touch select { font-size: 16px; padding: 8px 10px; }
+body.touch .toggle { padding: 8px 9px; }
+body.touch #tabs { height: 44px; }
+body.touch #tabs::-webkit-scrollbar { display: none; }
+body.touch .tab { padding: 0 4px 0 14px; max-width: 60vw; }
+body.touch .tab .x { visibility: visible; width: 34px; height: 34px; }
+body.touch #tab-actions { display: none; }
+body.touch #breadcrumbs { display: none; }
+body.touch #preview-pane { position: fixed; z-index: 45; inset: calc(48px + env(safe-area-inset-top)) 0 calc(28px + env(safe-area-inset-bottom)) 0; width: auto; border: 0; }
+body.touch #panel { height: 40vh; }
+body.touch #statusbar { font-size: 13px; padding-bottom: env(safe-area-inset-bottom); }
+body.touch #statusbar .it { height: 28px; padding: 0 10px; }
+body.touch #sb-indent, body.touch #sb-eol, body.touch #sb-msg { display: none; }
+body.touch #quick { top: calc(54px + env(safe-area-inset-top)); width: 96vw; border-radius: 12px; }
+body.touch .qi { padding: 11px 10px; font-size: 15px; }
+body.touch #ctx .mi { padding: 12px 14px; font-size: 15px; }
+body.touch #ctx { min-width: 220px; border-radius: 12px; }
+body.touch #welcome .grid { grid-template-columns: 1fr; gap: 16px; }
+body.touch #welcome a { padding: 9px 0; font-size: 16px; }
+body.touch #welcome .keys { display: none; }
+body.touch #welcome h3:last-of-type { display: none; }
+body.touch #keys { display: flex; gap: 4px; overflow-x: auto; padding: 5px 6px; background: var(--bg2); border-top: 1px solid var(--border); scrollbar-width: none; }
+body.touch #keys::-webkit-scrollbar { display: none; }
+#keys button { flex: none; min-width: 40px; height: 38px; padding: 0 10px; border-radius: 8px; background: var(--bg4); color: var(--fg); font: 15px var(--mono); touch-action: manipulation; }
+#keys button:active { background: var(--accent); color: #fff; }
+#keys .sep { flex: none; width: 1px; background: var(--border); margin: 4px 2px; }
 </style>
 </head>
 <body>
 <div id="loading">Loading editor...</div>
 <div id="app">
   <div id="titlebar">
+    <button class="iconbtn touch-only" data-cmd="drawer.toggle" title="Files"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
     <svg class="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#7c5cff"/><path d="M12 10l-6 6 6 6M20 10l6 6-6 6" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <button class="menu" data-menu="file">File</button>
     <button class="menu" data-menu="edit">Edit</button>
     <button class="menu" data-menu="view">View</button>
     <button class="menu" data-menu="run">Run</button>
     <div class="cmdbox" id="cmdbox" title="Search files (Ctrl+P)"></div>
+    <button class="iconbtn touch-only" data-cmd="editor.replace" title="Find and Replace"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="6.5" cy="6.5" r="4"/><path d="M9.5 9.5L14 14"/></svg></button>
+    <button class="iconbtn touch-only" data-cmd="preview.toggle" title="Preview"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></button>
+    <button class="iconbtn touch-only" data-cmd="run.file" title="Run"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg></button>
+    <button class="iconbtn touch-only" data-cmd="share" title="Copy for Claude"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2"/></svg></button>
+    <button class="iconbtn touch-only" data-cmd="touch.menu" title="More"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="13" r="1.4"/></svg></button>
   </div>
   <div id="main">
     <div id="activity">
@@ -208,7 +271,9 @@ kbd { font: 11px var(--mono); background: var(--bg4); border: 1px solid var(--bo
       <div class="spacer"></div>
       <button data-view="settings" title="Settings (Ctrl+,)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     </div>
+    <div id="scrim"></div>
     <div id="sidebar">
+      <div id="drawer-tabs" class="touch-only"><button data-view="explorer">Files</button><button data-view="search">Search</button><button data-view="settings">Settings</button></div>
       <div class="view" id="explorer-view">
         <div class="side-head"><span class="t" id="ws-name">Explorer</span>
           <button class="iconbtn" data-cmd="file.new" title="New File"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M9 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5z"/><path d="M8 7.5v5M5.5 10h5"/></svg></button>
@@ -246,6 +311,7 @@ kbd { font: 11px var(--mono); background: var(--bg4); border: 1px solid var(--bo
       <div id="tabs"><div id="tab-actions">
         <button class="iconbtn" data-cmd="editor.replace" title="Find and Replace (Ctrl+H)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="6.5" cy="6.5" r="4"/><path d="M9.5 9.5L14 14"/></svg></button>
         <button class="iconbtn" id="wrap-btn" data-cmd="editor.wrap" title="Toggle Word Wrap (Alt+Z)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2 3.5h12M2 8h10a2 2 0 0 1 0 4H8m1.5-1.5L8 12l1.5 1.5M2 12.5h3"/></svg></button>
+        <button class="iconbtn" data-cmd="share" title="Copy for Claude (Ctrl+Shift+C)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2"/></svg></button>
         <button class="iconbtn" data-cmd="preview.toggle" title="Toggle Preview (Ctrl+K V)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1.5" y="2.5" width="13" height="11" rx="1"/><path d="M8 2.5v11"/></svg></button>
         <button class="iconbtn" data-cmd="run.file" title="Run File (F5)"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg></button>
       </div></div>
@@ -302,6 +368,7 @@ kbd { font: 11px var(--mono); background: var(--bg4); border: 1px solid var(--bo
       </div>
     </div>
   </div>
+  <div id="keys"></div>
   <div id="statusbar">
     <button class="it" id="sb-ws" title="Workspace storage"></button>
     <span class="it" id="sb-msg"></span>
@@ -401,7 +468,7 @@ const kv = (() => {
 })();
 
 /* ---------------- settings ---------------- */
-const DEFAULT_SETTINGS = { theme: "dark", fontSize: 14, tabSize: 2, insertSpaces: true, wordWrap: "off", minimap: true, autoSave: true, lineNumbers: "on", formatOnSave: false, fontLigatures: false, renderWhitespace: "selection" };
+const DEFAULT_SETTINGS = { touchMode: "auto", theme: "dark", fontSize: 14, tabSize: 2, insertSpaces: true, wordWrap: "off", minimap: true, autoSave: true, lineNumbers: "on", formatOnSave: false, fontLigatures: false, renderWhitespace: "selection" };
 const settings = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem("codepad.settings") || "{}"));
 const saveSettings = () => localStorage.setItem("codepad.settings", JSON.stringify(settings));
 
@@ -547,7 +614,7 @@ function afterWorkspaceChange() {
   $("#sb-ws").textContent = ws.kind === "local" ? "\u{1F4C1} " + ws.name : "\u{1F4BE} Browser";
   $("#sb-ws").title = ws.kind === "local" ? "Editing a folder on disk. Click to switch." : "Files are stored in this browser. Click to switch.";
   document.title = (ws.kind === "local" ? ws.name + " - " : "") + "Codepad";
-  $("#cmdbox").textContent = "\u{1F50D} " + (ws.kind === "local" ? ws.name : "Search files") + "  (" + kbLabel("Ctrl+P") + ")";
+  $("#cmdbox").textContent = "\u{1F50D} " + (ws.kind === "local" ? ws.name : "Search files") + (isTouch() ? "" : "  (" + kbLabel("Ctrl+P") + ")");
   renderTree();
   if (searchState.q) runSearch();
 }
@@ -612,15 +679,31 @@ async function saveAll() { for (const p of tabs) if (isDirty(p)) await saveFile(
 
 function applyEditorSettings() {
   document.body.classList.toggle("light", settings.theme === "light");
+  const touch = settings.touchMode === "on" || (settings.touchMode === "auto" && (matchMedia("(pointer: coarse)").matches || innerWidth < 760));
+  if (touch !== document.body.classList.contains("touch")) {
+    document.body.classList.toggle("touch", touch);
+    if (touch) { $("#sidebar").classList.remove("collapsed"); openDrawer(false); }
+    else { $("#sidebar").classList.remove("open"); $("#scrim").classList.remove("open"); }
+    showView(currentView); if (touch) openDrawer(false);
+  }
   if (!monaco) return;
   monaco.editor.setTheme(settings.theme === "light" ? "codepad-light" : settings.theme === "hc" ? "hc-black" : "codepad-dark");
   editor.updateOptions({
     fontSize: settings.fontSize, wordWrap: settings.wordWrap, minimap: { enabled: settings.minimap },
     lineNumbers: settings.lineNumbers, fontLigatures: settings.fontLigatures, renderWhitespace: settings.renderWhitespace,
   });
+  editor.updateOptions(isTouch() ? {
+    // reclaim the side strips on small touch screens
+    minimap: { enabled: false }, glyphMargin: false, folding: false, lineDecorationsWidth: 6, lineNumbersMinChars: 3,
+    overviewRulerLanes: 0, overviewRulerBorder: false, hideCursorInOverviewRuler: true, stickyScroll: { enabled: false },
+    scrollbar: { verticalScrollbarSize: 6, horizontalScrollbarSize: 6, useShadows: false }, contextmenu: true,
+  } : {
+    glyphMargin: false, folding: true, lineDecorationsWidth: 10, lineNumbersMinChars: 5, overviewRulerLanes: 3, overviewRulerBorder: true,
+    hideCursorInOverviewRuler: false, stickyScroll: { enabled: true }, scrollbar: { verticalScrollbarSize: 14, horizontalScrollbarSize: 12, useShadows: true },
+  });
   for (const m of models.values()) m.updateOptions({ tabSize: settings.tabSize, insertSpaces: settings.insertSpaces });
   $("#wrap-btn").classList.toggle("on", settings.wordWrap !== "off");
-  $("#sb-zoom").textContent = "\u{1F50D} " + Math.round(settings.fontSize / DEFAULT_SETTINGS.fontSize * 100) + "%";
+  $("#sb-zoom").textContent = zoomLabel(settings.fontSize);
   updateStatus();
 }
 
@@ -820,7 +903,7 @@ $("#tree").addEventListener("click", e => {
   const p = r.dataset.path;
   setTreeFocus(p);
   if (isDir(p)) { expanded.has(p) ? expanded.delete(p) : expanded.add(p); renderTree(); saveSession(); }
-  else openFile(p, { focus: false });
+  else { openFile(p, { focus: false }); if (isTouch()) openDrawer(false); }
 });
 $("#tree").addEventListener("dblclick", e => { const r = e.target.closest(".row"); if (r && !isDir(r.dataset.path)) editor.focus(); });
 $("#tree").addEventListener("contextmenu", e => {
@@ -1221,7 +1304,7 @@ const MENUS = {
   file: ["file.new", "folder.new", "-", "file.save", "file.saveAll", "-", "workspace.openFolder", "workspace.refresh", "workspace.browser", "-", "workspace.import", "workspace.importZip", "workspace.exportZip", "file.download", "-", "tab.close", "workspace.reset"],
   edit: ["editor.undo", "editor.redo", "-", "editor.find", "editor.replace", "search.focus", "-", "editor.format", "editor.comment", "editor.palette"],
   view: ["palette", "quickOpen", "-", "view.explorer", "view.search", "view.settings", "sidebar.toggle", "panel.toggle", "preview.toggle", "-", "theme.toggle", "editor.wrap", "editor.minimap", "zoom.in", "zoom.out", "zoom.reset"],
-  run: ["run.file", "preview.toggle", "preview.popout", "console.clear"],
+  run: ["run.file", "preview.toggle", "preview.popout", "console.clear", "-", "share", "share.debug"],
 };
 $$("#titlebar .menu").forEach(b => b.addEventListener("click", () => {
   const r = b.getBoundingClientRect();
@@ -1230,8 +1313,21 @@ $$("#titlebar .menu").forEach(b => b.addEventListener("click", () => {
 
 /* ---------------- views / layout ---------------- */
 let currentView = "explorer";
+const isTouch = () => document.body.classList.contains("touch");
+function openDrawer(open = true) {
+  $("#sidebar").classList.toggle("open", open); $("#scrim").classList.toggle("open", open);
+  if (!open && editor && editor.getModel() && document.activeElement && $("#sidebar").contains(document.activeElement)) document.activeElement.blur();
+}
 function showView(v) {
   const sb = $("#sidebar");
+  if (isTouch()) {
+    sb.classList.remove("collapsed");
+    currentView = v; openDrawer(true);
+    for (const n of ["explorer", "search", "settings"]) $(`#${n}-view`).classList.toggle("hidden", n !== v);
+    $$("#drawer-tabs button").forEach(b => b.classList.toggle("active", b.dataset.view === v));
+    if (v === "settings") renderSettings();
+    return;
+  }
   if (currentView === v && !sb.classList.contains("collapsed") && showView.toggle) { sb.classList.add("collapsed"); $("#sash").classList.add("hidden"); }
   else { sb.classList.remove("collapsed"); $("#sash").classList.remove("hidden"); }
   currentView = v;
@@ -1242,9 +1338,11 @@ function showView(v) {
   layout();
 }
 $$("#activity button").forEach(b => b.addEventListener("click", () => { showView.toggle = true; showView(b.dataset.view); showView.toggle = false; }));
-function toggleSidebar() { const sb = $("#sidebar"); sb.classList.toggle("collapsed"); $("#sash").classList.toggle("hidden", sb.classList.contains("collapsed")); showView(currentView); if (sb.classList.contains("collapsed")) { sb.classList.add("collapsed"); $("#sash").classList.add("hidden"); $$("#activity button").forEach(b => b.classList.remove("active")); } layout(); }
+$$("#drawer-tabs button").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
+$("#scrim").addEventListener("click", () => openDrawer(false));
+function toggleSidebar() { if (isTouch()) { $("#sidebar").classList.contains("open") ? openDrawer(false) : showView(currentView); return; } const sb = $("#sidebar"); sb.classList.toggle("collapsed"); $("#sash").classList.toggle("hidden", sb.classList.contains("collapsed")); showView(currentView); if (sb.classList.contains("collapsed")) { sb.classList.add("collapsed"); $("#sash").classList.add("hidden"); $$("#activity button").forEach(b => b.classList.remove("active")); } layout(); }
 function layout() { if (editor) editor.layout(); }
-addEventListener("resize", layout);
+addEventListener("resize", () => { applyEditorSettings(); layout(); });
 function dragSash(sash, onMove) {
   sash.addEventListener("mousedown", e => {
     e.preventDefault(); sash.classList.add("drag");
@@ -1300,7 +1398,7 @@ function runSearch() {
       const start = Math.max(0, h.col - 1 - 30);
       const pre = (start ? "…" : "") + h.text.slice(start, h.col - 1).trimStart();
       const row = el("div", { class: "sr-hit", title: `${p}:${h.line}` }, pre, el("mark", {}, h.text.substr(h.col - 1, h.len)), h.text.slice(h.col - 1 + h.len, h.col - 1 + h.len + 120));
-      row.addEventListener("click", () => openFile(p, { selection: new monaco.Range(h.line, h.col, h.line, h.col + h.len) }));
+      row.addEventListener("click", () => { if (isTouch()) openDrawer(false); openFile(p, { selection: new monaco.Range(h.line, h.col, h.line, h.col + h.len) }); });
       group.append(row);
     }
     box.append(head, group);
@@ -1338,6 +1436,7 @@ function renderSettings() {
   const select = (key, opts, conv = v => v) => { const s = el("select", {}, ...opts.map(([v, l]) => el("option", { value: v, selected: String(settings[key]) === String(v) }, l))); s.addEventListener("change", () => { settings[key] = conv(s.value); saveSettings(); applyEditorSettings(); }); return s; };
   const num = (key, min, max) => { const i = el("input", { type: "number", min, max, value: settings[key] }); i.addEventListener("change", () => { settings[key] = Math.max(min, Math.min(max, +i.value || DEFAULT_SETTINGS[key])); saveSettings(); applyEditorSettings(); }); return i; };
   const chk = (key, label) => { const c = el("input", { type: "checkbox", checked: settings[key] }); c.addEventListener("change", () => { settings[key] = c.checked; saveSettings(); applyEditorSettings(); }); return el("label", { class: "chk" }, c, label); };
+  row("Touch layout", "Full-width editor, drawer for files, bigger buttons and a key bar. Auto turns on for touch screens and narrow windows.", select("touchMode", [["auto", "Auto"], ["on", "On"], ["off", "Off"]]));
   row("Color theme", null, select("theme", [["dark", "Dark"], ["light", "Light"], ["hc", "High Contrast"]]));
   row("Font size", null, num("fontSize", 5, 48));
   row("Tab size", null, num("tabSize", 1, 8));
@@ -1447,9 +1546,18 @@ addEventListener("message", e => {
   if (d.__codepad && (e.source === $("#preview-frame").contentWindow || e.source === runFrame?.contentWindow)) logConsole(d.level, d.args.join(" "));
   if (d.__codepadNav && ws.files.has(d.__codepadNav)) { previewFor = d.__codepadNav; openFile(d.__codepadNav); }
 });
+const consoleLog = [];
 function logConsole(level, text) {
   const c = $("#console");
-  c.append(el("div", { class: "l-" + level }, text));
+  consoleLog.push(`[${level}] ${text}`); if (consoleLog.length > 200) consoleLog.shift();
+  const row = el("div", { class: "l-" + level }, text);
+  c.append(row);
+  if (level === "error") {
+    recordError("run", text);
+    const ex = explainError(text);
+    const loc = errorLocation(text);
+    if (ex || loc) c.append(explainBox(ex, loc));
+  }
   c.scrollTop = c.scrollHeight;
 }
 let runFrame = null;
@@ -1464,7 +1572,7 @@ async function runFile() {
     if (runFrame) runFrame.remove();
     runFrame = el("iframe", { sandbox: "allow-scripts", style: "display:none" });
     const code = fileText(active).replace(/<\/script/gi, "<\\/script");
-    runFrame.srcdoc = `<!DOCTYPE html>${CONSOLE_SHIM}<script${e === "mjs" ? ' type="module"' : ""}>${code}\n<\/script>`;
+    runFrame.srcdoc = `<!DOCTYPE html>${CONSOLE_SHIM}<script${e === "mjs" ? ' type="module"' : ""}>${code}\n//# sourceURL=${active}\n<\/script>`;
     document.body.append(runFrame);
     return;
   }
@@ -1478,7 +1586,7 @@ async function runFile() {
       logConsole("sys", `▶ Running ${active} (compiled to JavaScript)`);
       if (runFrame) runFrame.remove();
       runFrame = el("iframe", { sandbox: "allow-scripts", style: "display:none" });
-      runFrame.srcdoc = `<!DOCTYPE html>${CONSOLE_SHIM}<script type="module">${js.text.replace(/<\/script/gi, "<\\/script")}\n<\/script>`;
+      runFrame.srcdoc = `<!DOCTYPE html>${CONSOLE_SHIM}<script type="module">${js.text.replace(/<\/script/gi, "<\\/script").replace(/\/\/# sourceMappingURL=.*$/m, "")}\n//# sourceURL=${active.replace(/\.tsx?$/, ".compiled.js")}\n<\/script>`;
       document.body.append(runFrame);
     } catch (err) { logConsole("error", "Could not compile: " + err.message); }
     return;
@@ -1492,6 +1600,166 @@ $("#console-cmd").addEventListener("keydown", e => {
   if (!runFrame) { runFrame = el("iframe", { sandbox: "allow-scripts", style: "display:none" }); runFrame.srcdoc = `<!DOCTYPE html>${CONSOLE_SHIM}`; document.body.append(runFrame); runFrame.onload = () => runFrame.contentWindow.postMessage({ __codepadEval: 1, code }, "*"); }
   else runFrame.contentWindow.postMessage({ __codepadEval: 1, code }, "*");
 });
+
+
+/* ---------------- error explainer ---------------- */
+const errorLog = [];
+function recordError(source, text) { errorLog.push({ t: new Date().toLocaleTimeString(), source, text: String(text).slice(0, 2000) }); if (errorLog.length > 40) errorLog.shift(); }
+addEventListener("error", e => recordError("editor", (e.error && e.error.stack) || e.message));
+const q = s => s ? "`" + s + "`" : "it";
+const JS_ERRORS = [
+  [/(\w[\w$.]*) is not defined/, m => ["Unknown name " + q(m[1]), `The code uses ${q(m[1])}, but nothing with that name exists where it is used.`, `Check the spelling and capital letters, declare it first with let/const/function, or import it. If it comes from another script, make sure that script loads before this one.`]],
+  [/Cannot read propert(?:y|ies) of (undefined|null)(?: \(reading '([^']+)'\))?/, m => [`Reading ${q(m[2])} from ${m[1]}`, `You tried to get ${q(m[2])} from something that is ${m[1]}, so there is no object to read from.`, `Find the value before .${m[2] || "property"} and check why it is ${m[1]}: a missing return, a typo in a property name, an element that getElementById/querySelector didn't find, or data that hasn't loaded yet. Optional chaining (obj?.${m[2] || "x"}) avoids the crash.`]],
+  [/Cannot set propert(?:y|ies) of (undefined|null)(?: \(setting '([^']+)'\))?/, m => [`Setting ${q(m[2])} on ${m[1]}`, `You tried to assign ${q(m[2])} on something that is ${m[1]}.`, `Make sure the object exists before assigning to it. For DOM elements, check the selector and that the script runs after the element exists (put the script at the end of <body> or use defer).`]],
+  [/([\w$.\[\]'"]+) is not a function/, m => [`${q(m[1])} is not a function`, `The code calls ${q(m[1])}(...), but that value is not a function (it may be undefined, a string, an object, etc.).`, `Check the spelling of the method, that it exists on that object, and that you didn't overwrite it with a non-function. For arrays/strings, check the method name (e.g. forEach, map, includes).`]],
+  [/([\w$.]+) is not iterable/, m => [`${q(m[1])} can't be looped over`, `for...of, spread (...) or destructuring needs an array-like value, but ${q(m[1])} is not one (often undefined or a plain object).`, `Make sure it is an array. For objects use Object.keys(obj), Object.values(obj) or Object.entries(obj).`]],
+  [/Assignment to constant variable/, () => ["Changing a const", "A variable declared with const can't be given a new value.", "Declare it with let instead if it needs to change."]],
+  [/Cannot access '(\w+)' before initialization/, m => [`${q(m[1])} used too early`, `${q(m[1])} is declared with let/const/class further down, and the code used it before that line ran.`, `Move the declaration above the first use, or move the use later.`]],
+  [/Identifier '(\w+)' has already been declared/, m => [`${q(m[1])} declared twice`, `There are two let/const/class declarations named ${q(m[1])} in the same scope.`, `Rename one of them, or remove the second let/const and just assign the value.`]],
+  [/([\w$.]+) is not a constructor/, m => [`${q(m[1])} can't be used with new`, `\`new ${m[1]}()\` needs a class or constructor function.`, `Check the import/name, and that ${q(m[1])} is a class rather than a plain function result or object.`]],
+  [/Maximum call stack size exceeded|too much recursion/, () => ["Endless recursion", "A function kept calling itself (directly or through other functions) without stopping.", "Add or fix the base case that stops the recursion, or look for two functions/setters calling each other."]],
+  [/Unexpected end of input|missing \} |expected expression, got end of script/, () => ["Code ends too early", "A bracket, brace, parenthesis or quote was opened but never closed.", "Look for a missing } ) ] or closing quote. The editor highlights matching brackets; Format Document also shows where nesting goes wrong."]],
+  [/missing \) after argument list/, () => ["Missing )", "A function call is missing its closing parenthesis, or there's a stray character inside the arguments.", "Check the line for unbalanced ( ), a missing comma between arguments, or an unclosed string."]],
+  [/Unexpected token '?([^'\s]+)'?/, m => [`Unexpected ${q(m[1])}`, `JavaScript found ${q(m[1])} somewhere it doesn't make sense, so the code can't be parsed.`, `Look just before that spot: a missing comma, bracket, operator or quote is the usual cause. If it says "<", you may be loading an HTML page as a script or parsing HTML as JSON.`]],
+  [/Unexpected identifier/, () => ["Unexpected word", "Two pieces of code are next to each other without an operator, comma or semicolon between them.", "Look for a missing comma in an object/array/argument list, a missing + in string concatenation, or a typo in a keyword."]],
+  [/Invalid or unexpected token/, () => ["Invalid character", "The line contains a character JavaScript can't read, often an unclosed string or a 'smart' quote pasted from a document.", "Replace curly quotes with straight ones and make sure every string is closed on the same line (use `backticks` for multi-line strings)."]],
+  [/await is only valid in async functions?/, () => ["await outside async", "await can only be used inside an async function (or at the top level of a module).", "Mark the surrounding function async, or run the file as a module (.mjs)."]],
+  [/Unexpected token .* in JSON|is not valid JSON|JSON\.parse/, () => ["Bad JSON", "JSON.parse got text that isn't valid JSON.", "Check for trailing commas, single quotes or comments (JSON doesn't allow them), and that the server didn't return an HTML error page."]],
+  [/Failed to fetch|NetworkError|CORS/, () => ["Request blocked or failed", "The network request didn't complete. In this editor, code runs in a sandbox, so many sites block it (CORS).", "Use an API that allows cross-origin requests, check the URL, or test with a public JSON endpoint."]],
+  [/Unhandled rejection/, () => ["Promise error not caught", "An async operation failed and nothing handled the error.", "Wrap the await in try/catch, or add .catch(err => ...) to the promise."]],
+  [/is not allowed by Document's sandbox|Blocked .* sandbox/i, () => ["Blocked by the preview sandbox", "Previews run sandboxed for safety, so some features (cookies, storage, top navigation) are blocked.", "Open the preview in a new tab with the pop-out button, or host the page normally."]],
+];
+const TS_CODES = {
+  2304: ["Unknown name", "This name isn't declared anywhere the file can see.", "Check spelling, declare it, or import it from the file that defines it."],
+  2552: ["Unknown name (typo?)", "This name doesn't exist, but a similar one does.", "Use the suggested name, or declare the one you meant."],
+  2339: ["Property doesn't exist", "The object's type has no property with this name.", "Check spelling, add the property to the type/class, or narrow the type first."],
+  2551: ["Property doesn't exist (typo?)", "No such property, but a similarly named one exists.", "Use the suggested property name."],
+  2322: ["Wrong type assigned", "The value's type doesn't match the type expected for that variable or property.", "Convert the value (String(x), Number(x)), fix the declared type, or fix where the value comes from."],
+  2345: ["Wrong argument type", "An argument passed to the function doesn't match the parameter's type.", "Check the function's signature (hover its name) and convert or fix the argument."],
+  2554: ["Wrong number of arguments", "The function was called with more or fewer arguments than it accepts.", "Hover the function to see its parameters and match them."],
+  2307: ["Module not found", "The import path doesn't point at a file in this workspace.", "Check the relative path (./, ../) and file name. Packages from npm aren't available in the browser editor."],
+  2531: ["Maybe null", "This value might be null at this point.", "Check it first (if (x) {...}), use optional chaining x?.y, or add ! if you're certain it isn't null."],
+  2532: ["Maybe undefined", "This value might be undefined at this point.", "Check it first, give it a default (x ?? fallback), or use optional chaining."],
+  18047: ["Maybe null", "This value might be null at this point.", "Check it first (if (x) {...}) or use optional chaining x?.y."],
+  18048: ["Maybe undefined", "This value might be undefined at this point.", "Check it first, or give it a default with ??."],
+  1005: ["Missing punctuation", "The parser expected a specific character here (like ; , ) or }).", "Add the character it names, or look just before this spot for an unclosed bracket or string."],
+  1128: ["Unexpected code", "Something here isn't a valid statement or declaration.", "Often an extra or missing } earlier in the file. Format Document helps reveal the nesting."],
+  1109: ["Expression expected", "An operator or bracket is followed by nothing usable.", "Look for a dangling operator, comma, or an empty ( )."],
+  1003: ["Name expected", "A name was expected here (after a dot, let, function...).", "Finish the name or remove the stray punctuation."],
+  2588: ["Changing a const", "A const can't be reassigned.", "Use let if the value needs to change."],
+  2451: ["Declared twice", "Two declarations share this name in one scope.", "Rename one of them."],
+  2448: ["Used before declared", "This block-scoped variable is used before the line that declares it.", "Move the declaration above the first use."],
+  7006: ["Parameter has no type", "TypeScript can't infer this parameter's type.", "Add a type annotation, e.g. (x: number)."],
+  6133: ["Unused", "This is declared but never used.", "Remove it, or use it. It's only a hint and won't stop the code running."],
+  2365: ["Operator on wrong types", "This operator can't be used with these value types.", "Convert the values first, e.g. Number(x) + Number(y)."],
+  2349: ["Not callable", "This value isn't a function, so it can't be called.", "Check the name and type of what you're calling."],
+  2769: ["No overload matches", "None of the function's accepted argument combinations match this call.", "Hover the function to see the accepted forms and adjust the arguments."],
+};
+function explainError(text) {
+  for (const [re, fn] of JS_ERRORS) { const m = String(text).match(re); if (m) { const [title, why, fix] = fn(m); return { title, why, fix }; } }
+  return null;
+}
+function explainMarker(marker) {
+  const code = typeof marker.code === "object" && marker.code ? marker.code.value : marker.code;
+  const t = TS_CODES[+code];
+  if (t) return { title: t[0], why: t[1], fix: t[2] };
+  return explainError(marker.message);
+}
+function errorLocation(text) {
+  // stack frames like "script.js:12:5" (we tag run code and previews with sourceURL)
+  for (const m of String(text).matchAll(/([\w@./ -]+?\.(?:m?jsx?|html?|tsx?)):(\d+)(?::(\d+))?/g)) {
+    const p = normPath(m[1].trim().replace(/^.*?\/\/[^/]*\//, ""));
+    if (ws.files.has(p)) return { path: p, line: +m[2], col: +(m[3] || 1) };
+  }
+  return null;
+}
+function explainBox(ex, loc) {
+  const box = el("div", { class: "explain" });
+  if (ex) box.append(el("div", { class: "ex-t" }, "\u{1F4A1} " + ex.title), el("div", {}, ex.why), el("div", { class: "ex-fix" }, "Fix: " + ex.fix));
+  if (loc) box.append(el("a", { href: "#", onclick: e => { e.preventDefault(); if (isTouch()) togglePanel(false); openFile(loc.path, { selection: new monaco.Range(loc.line, loc.col, loc.line, loc.col) }); } }, `Go to ${loc.path}:${loc.line}`));
+  return box;
+}
+function registerExplainHover() {
+  monaco.languages.registerHoverProvider("*", {
+    provideHover(model, pos) {
+      const ms = monaco.editor.getModelMarkers({ resource: model.uri }).filter(m => m.severity >= monaco.MarkerSeverity.Warning &&
+        new monaco.Range(m.startLineNumber, m.startColumn, m.endLineNumber, m.endColumn).containsPosition(pos));
+      const parts = []; for (const m of ms) { const ex = explainMarker(m); if (ex) parts.push({ value: `**\u{1F4A1} ${ex.title}**  \n${ex.why}  \n_Fix:_ ${ex.fix}` }); }
+      return parts.length ? { contents: parts } : null;
+    },
+  });
+}
+// Problems for the open file, used by "Copy for Claude" and the error count in the status bar
+function problemsFor(path) {
+  if (!monaco || !models.has(path)) return [];
+  return monaco.editor.getModelMarkers({ resource: models.get(path).uri }).filter(m => m.severity >= monaco.MarkerSeverity.Warning)
+    .map(m => ({ line: m.startLineNumber, col: m.startColumn, sev: m.severity === monaco.MarkerSeverity.Error ? "error" : "warning", msg: m.message, ex: explainMarker(m) }));
+}
+
+/* ---------------- copy for Claude ---------------- */
+function fence(text) { const n = Math.max(3, ...[...String(text).matchAll(/`{3,}/g)].map(m => m[0].length + 1)); return "`".repeat(n); }
+function langTag(path) { const m = models.get(path); return m ? m.getLanguageId() : extname(path); }
+function fileBlock(path, text, note = "") { const f = fence(text); return `File: ${path}${note}\n${f}${langTag(path)}\n${text}${text.endsWith("\n") ? "" : "\n"}${f}\n`; }
+function problemsText(path) {
+  const ps = problemsFor(path); if (!ps.length) return "";
+  return `Problems in ${path}:\n` + ps.map(p => `- Ln ${p.line}, Col ${p.col} [${p.sev}] ${p.msg}`).join("\n") + "\n";
+}
+function treeText() {
+  const lines = []; const walk = (dir, d) => { for (const { p, dir: isD } of childrenOf(dir)) { lines.push("  ".repeat(d) + basename(p) + (isD ? "/" : "")); if (isD) walk(p, d + 1); } };
+  walk("", 0); return lines.join("\n");
+}
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`Copied ${what} (${text.length.toLocaleString()} characters). Paste it into your chat with Claude.`); }
+  catch {
+    // clipboard blocked: show it so it can be copied by hand
+    const ta = el("textarea", { style: "width:100%;height:50vh;font:12px var(--mono);background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px" }); ta.value = text;
+    const box = el("div", { style: "position:fixed;inset:10% 4%;z-index:400;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 40px rgba(0,0,0,.5)" },
+      el("div", {}, "Select all and copy this text:"), ta, el("button", { class: "btn", onclick: () => box.remove() }, "Done"));
+    document.body.append(box); ta.focus(); ta.select();
+  }
+}
+async function shareForClaude(kind) {
+  if (!kind) {
+    const sel = editor && editor.getModel() && !editor.getSelection().isEmpty();
+    kind = await pick([
+      ...(active ? [{ label: "Current file", detail: active, value: "file" }] : []),
+      ...(sel ? [{ label: "Selected code", detail: "with line numbers", value: "selection" }] : []),
+      { label: "Whole project", detail: `${ws.files.size} files`, value: "project" },
+      { label: "Errors and debug info", detail: "problems, console, device", value: "debug" },
+    ], { placeholder: "Copy for Claude: what should I copy?" });
+    if (!kind) return;
+  }
+  if (kind === "file") {
+    if (!active) return;
+    const pos = editor.getPosition();
+    await copyText(fileBlock(active, fileText(active) ?? "(binary file)", pos ? ` (cursor at Ln ${pos.lineNumber}, Col ${pos.column})` : "") + problemsText(active), basename(active));
+  } else if (kind === "selection") {
+    const r = editor.getSelection(); const m = editor.getModel();
+    await copyText(fileBlock(active, m.getValueInRange(r), ` (lines ${r.startLineNumber}-${r.endLineNumber})`), "the selection");
+  } else if (kind === "project") {
+    let out = `Project: ${ws.name} (${ws.files.size} files)\n\n${fence("")}\n${treeText()}\n${fence("")}\n\n`; let skipped = [];
+    for (const p of [...ws.files.keys()].sort()) {
+      const t = fileText(p);
+      if (t == null || t.length > 100000 || out.length > 400000) { skipped.push(p); continue; }
+      out += fileBlock(p, t) + "\n";
+    }
+    if (skipped.length) out += `Not included (binary or too large): ${skipped.join(", ")}\n`;
+    await copyText(out, "the whole project");
+  } else if (kind === "debug") {
+    const lines = [
+      `Codepad debug report, ${new Date().toString()}`,
+      `Device: ${navigator.userAgent}`,
+      `Screen: ${innerWidth}x${innerHeight} @${devicePixelRatio}x, touch layout: ${isTouch() ? "on" : "off"}`,
+      `Workspace: ${ws.kind} (${ws.name}), ${ws.files.size} files. Open tabs: ${tabs.join(", ") || "none"}. Active: ${active || "none"}`,
+      `Settings: ${JSON.stringify(settings)}`, "",
+    ];
+    for (const p of tabs) { const t = problemsText(p); if (t) lines.push(t); }
+    if (errorLog.length) lines.push("Recent errors:", ...errorLog.map(e => `- ${e.t} [${e.source}] ${e.text}`), "");
+    if (consoleLog.length) lines.push("Console (last 50 lines):", fence(""), ...consoleLog.slice(-50), fence(""), "");
+    if (active && fileText(active) != null) lines.push(fileBlock(active, fileText(active)));
+    await copyText(lines.join("\n"), "the debug report");
+  }
+}
 
 /* ---------------- status bar ---------------- */
 function updateStatus() {
@@ -1563,6 +1831,17 @@ const COMMANDS = [
   { id: "editor.minimap", title: "View: Toggle Minimap", run: () => { settings.minimap = !settings.minimap; saveSettings(); applyEditorSettings(); } },
   { id: "zoom.in", title: "View: Increase Font Size", kb: "Ctrl+=", run: () => setZoom(settings.fontSize + 1) },
   { id: "zoom.out", title: "View: Decrease Font Size", kb: "Ctrl+-", run: () => setZoom(settings.fontSize - 1) },
+  { id: "share", title: "Copy for Claude...", kb: "Ctrl+Shift+C", run: () => shareForClaude() },
+  { id: "share.file", title: "Copy for Claude: Current File", run: () => shareForClaude("file") },
+  { id: "share.project", title: "Copy for Claude: Whole Project", run: () => shareForClaude("project") },
+  { id: "share.debug", title: "Copy for Claude: Errors and Debug Info", run: () => shareForClaude("debug") },
+  { id: "drawer.toggle", title: "View: Toggle Files Drawer", hidden: true, run: toggleSidebar },
+  { id: "touch.menu", title: "More", hidden: true, run: () => { const r = $('[data-cmd="touch.menu"]').getBoundingClientRect(); showMenu(r.right, r.bottom + 4, [
+    { label: "Copy for Claude...", run: () => shareForClaude() }, { label: "Commands...", run: commandPalette }, { label: "New file...", run: () => runCommand("file.new") }, { label: "Save", run: () => runCommand("file.save") },
+    "-", { label: settings.wordWrap === "off" ? "Word wrap: off" : "Word wrap: on", run: () => runCommand("editor.wrap") }, { label: "Format document", run: () => runCommand("editor.format") },
+    { label: "Go to line...", run: () => runCommand("editor.gotoLine") }, { label: "Change language...", run: () => runCommand("editor.language") },
+    "-", { label: "Console", run: () => runCommand("panel.toggle") }, { label: "Close editor", run: () => runCommand("tab.close") }, { label: "Settings", run: () => showView("settings") },
+  ]); } },
   { id: "zoom.reset", title: "View: Reset Zoom", kb: "Ctrl+0", run: () => setZoom(DEFAULT_SETTINGS.fontSize) },
   { id: "editor.undo", title: "Edit: Undo", kb: "Ctrl+Z", run: () => { editor.focus(); editor.trigger("menu", "undo"); } },
   { id: "editor.redo", title: "Edit: Redo", kb: "Ctrl+Y", run: () => { editor.focus(); editor.trigger("menu", "redo"); } },
@@ -1588,7 +1867,7 @@ addEventListener("keydown", e => {
   if (quickState && e.target !== $("#quick-input")) return;
   const hit = (cond, id) => { if (cond) { e.preventDefault(); e.stopPropagation(); runCommand(id); return true; } };
   if (mod && e.shiftKey && !e.altKey) {
-    if (hit(k === "p", "palette") || hit(k === "e", "view.explorer") || hit(k === "f", "search.focus")) return;
+    if (hit(k === "p", "palette") || hit(k === "e", "view.explorer") || hit(k === "f", "search.focus") || hit(k === "c", "share")) return;
   }
   if (mod && !e.shiftKey && !e.altKey) {
     if (k === "k") { e.preventDefault(); e.stopPropagation(); chord = true; setTimeout(() => chord = null, 1500); return; }
@@ -1928,53 +2207,160 @@ const syncScriptModels = debounce(() => {
   for (const p of [...models.keys()]) if (!ws.files.has(p)) disposeModel(p);
 }, 300);
 
-/* ---------------- pinch / ctrl+wheel zoom ---------------- */
+/* ---------------- smooth pinch / ctrl+wheel zoom ---------------- */
+// While the fingers move, the editor is scaled with a GPU transform (perfectly smooth).
+// When the gesture ends the real font size is committed once and the scroll position is
+// corrected so the code under the fingers stays put. Nothing else gets the touches meanwhile.
 const ZOOM_MIN = 5, ZOOM_MAX = 48;
-let zoomRaf = 0, zoomTarget = null;
-function setZoom(size, anchorY) {
-  size = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(size * 2) / 2));
-  if (size === settings.fontSize) return;
-  // keep the line under the fingers / pointer in place while zooming
-  let anchorLine = null, offset = 0;
-  if (editor && editor.getModel() && anchorY != null) {
-    const top = $("#editor").getBoundingClientRect().top;
-    const t = editor.getTargetAtClientPoint(innerWidth / 2, anchorY);
-    if (t && t.position) { anchorLine = t.position.lineNumber; offset = anchorY - top; }
-  }
-  settings.fontSize = size; applyEditorSettings(); saveSettingsSoon();
-  if (anchorLine) editor.setScrollTop(editor.getTopForLineNumber(anchorLine) - offset);
-  status(`Zoom ${Math.round(size / DEFAULT_SETTINGS.fontSize * 100)}%`);
-}
 const saveSettingsSoon = debounce(saveSettings, 400);
-const clearZoomTarget = debounce(() => { if (!pinch) zoomTarget = null; }, 200);
-function zoomLater(size, y) { clearZoomTarget(); zoomTarget = [size, y]; if (!zoomRaf) zoomRaf = requestAnimationFrame(() => { zoomRaf = 0; setZoom(...zoomTarget); }); }
-let wheelAcc = 0;
-$("#editor-wrap").addEventListener("wheel", e => {
-  if (!e.ctrlKey && !e.metaKey) return;  // trackpad pinch arrives as ctrl+wheel
+const zoomLabel = size => "\u{1F50D} " + Math.round(size / DEFAULT_SETTINGS.fontSize * 100) + "%";
+const clampSize = v => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(v * 4) / 4));
+let gz = null;
+function zoomStart(clientX, clientY) {
+  if (gz || !editor) return;
+  const host = $("#editor"), r = host.getBoundingClientRect();
+  const ox = Math.max(0, Math.min(r.width, clientX - r.left)), oy = Math.max(0, Math.min(r.height, clientY - r.top));
+  let line = null, frac = 0;
+  const lh0 = editor.getOption(monaco.editor.EditorOption.lineHeight);
+  if (editor.getModel()) {
+    const y = editor.getScrollTop() + oy;
+    const t = editor.getTargetAtClientPoint(r.left + r.width / 2, r.top + oy);
+    if (t && t.position) { line = t.position.lineNumber; frac = (y - editor.getTopForLineNumber(line)) / lh0; }
+  }
+  gz = { base: settings.fontSize, scale: 1, ox, oy, line, frac, lh0, sl: editor.getScrollLeft() };
+  host.style.transformOrigin = `${ox}px ${oy}px`;
+  host.classList.add("zooming"); document.body.classList.add("zooming");
+}
+function zoomUpdate(scale) {
+  if (!gz) return;
+  const size = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, gz.base * scale));
+  gz.scale = size / gz.base;
+  $("#editor").style.transform = `scale(${gz.scale})`;
+  $("#sb-zoom").textContent = zoomLabel(size);
+}
+function zoomEnd() {
+  if (!gz) return;
+  const g = gz; gz = null;
+  const host = $("#editor");
+  commitZoom(clampSize(g.base * g.scale), g);
+  host.style.transform = ""; host.classList.remove("zooming"); document.body.classList.remove("zooming");
+}
+function commitZoom(size, g) {
+  size = clampSize(size);
+  if (size !== settings.fontSize) { settings.fontSize = size; applyEditorSettings(); saveSettingsSoon(); }
+  if (g && g.line && editor.getModel()) {
+    const lh1 = editor.getOption(monaco.editor.EditorOption.lineHeight);
+    editor.setScrollTop(editor.getTopForLineNumber(g.line) + g.frac * lh1 - g.oy);
+    editor.setScrollLeft(Math.max(0, (g.sl + g.ox) * (lh1 / g.lh0) - g.ox));
+  }
+  $("#sb-zoom").textContent = zoomLabel(settings.fontSize);
+}
+function setZoom(size) { // buttons / keyboard: anchor at the middle of the editor
+  if (!editor) { settings.fontSize = clampSize(size); return; }
+  const r = $("#editor").getBoundingClientRect();
+  zoomStart(r.left + r.width / 2, r.top + r.height / 2);
+  const g = gz; gz = null; $("#editor").classList.remove("zooming"); document.body.classList.remove("zooming");
+  commitZoom(size, g);
+  status(`Zoom ${Math.round(settings.fontSize / DEFAULT_SETTINGS.fontSize * 100)}%`);
+}
+const wrapEl = $("#editor-wrap");
+// trackpad pinch (and Ctrl/Cmd + wheel) arrives as wheel events with ctrlKey
+const wheelZoomEnd = debounce(zoomEnd, 160);
+let wheelScale = 1;
+wrapEl.addEventListener("wheel", e => {
+  if (!e.ctrlKey && !e.metaKey) return;
   e.preventDefault(); e.stopPropagation();
-  wheelAcc += e.deltaY;
-  const base = zoomTarget ? zoomTarget[0] : settings.fontSize;
-  const factor = Math.exp(-wheelAcc * (Math.abs(e.deltaY) < 50 ? 0.01 : 0.002)); wheelAcc = 0;
-  zoomLater(base * factor, e.clientY);
+  if (!gz) { zoomStart(e.clientX, e.clientY); wheelScale = 1; }
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  wheelScale *= Math.exp(-dy * 0.01);
+  zoomUpdate(wheelScale);
+  wheelZoomEnd();
 }, { capture: true, passive: false });
-let pinch = null;
+// touch pinch
+let pinch = null, blockTouches = false, suppressTapUntil = 0;
 const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-$("#editor-wrap").addEventListener("touchstart", e => {
-  if (e.touches.length === 2) pinch = { d: dist(e.touches), size: settings.fontSize, y: (e.touches[0].clientY + e.touches[1].clientY) / 2 };
-}, { capture: true, passive: true });
-$("#editor-wrap").addEventListener("touchmove", e => {
-  if (!pinch || e.touches.length !== 2) return;
-  e.preventDefault(); e.stopPropagation();
-  zoomLater(pinch.size * dist(e.touches) / pinch.d, pinch.y);
+const swallow = e => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); };
+wrapEl.addEventListener("touchstart", e => {
+  if (e.touches.length >= 2) {
+    swallow(e); blockTouches = true;
+    if (!pinch) {
+      const [a, b] = e.touches;
+      pinch = { d0: Math.max(10, dist(e.touches)) };
+      zoomStart((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+    }
+  } else if (blockTouches) swallow(e);
 }, { capture: true, passive: false });
-$("#editor-wrap").addEventListener("touchend", e => { if (e.touches.length < 2) { pinch = null; zoomTarget = null; } }, { capture: true });
-// Safari trackpad pinch
-for (const ev of ["gesturestart", "gesturechange"]) $("#editor-wrap").addEventListener(ev, e => {
-  e.preventDefault();
-  if (ev === "gesturestart") pinch = { size: settings.fontSize, y: e.clientY };
-  else if (pinch) zoomLater(pinch.size * e.scale, pinch.y);
-});
-$("#editor-wrap").addEventListener("gestureend", () => { pinch = null; });
+wrapEl.addEventListener("touchmove", e => {
+  if (!blockTouches) return;
+  swallow(e);
+  if (pinch && e.touches.length >= 2) zoomUpdate(dist(e.touches) / pinch.d0);
+}, { capture: true, passive: false });
+const touchEnd = e => {
+  if (!blockTouches) return;
+  swallow(e);
+  if (pinch && e.touches.length < 2) { pinch = null; zoomEnd(); }
+  if (e.touches.length === 0) { blockTouches = false; suppressTapUntil = performance.now() + 350; }
+};
+wrapEl.addEventListener("touchend", touchEnd, { capture: true, passive: false });
+wrapEl.addEventListener("touchcancel", touchEnd, { capture: true, passive: false });
+// pointer events fire before touch events: keep the second finger (and anything during a pinch) away from the editor
+const touchPointers = new Set();
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) wrapEl.addEventListener(type, e => {
+  if (e.pointerType !== "touch") return;
+  if (type === "pointerdown") touchPointers.add(e.pointerId);
+  if (type === "pointerup" || type === "pointercancel") touchPointers.delete(e.pointerId);
+  if (touchPointers.size >= 2 || blockTouches || pinch) e.stopPropagation();
+}, true);
+for (const type of ["click", "dblclick", "contextmenu", "mousedown", "mouseup"]) addEventListener(type, e => {
+  if (performance.now() < suppressTapUntil || blockTouches) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+// Safari (macOS trackpad / iOS) gesture events
+wrapEl.addEventListener("gesturestart", e => { e.preventDefault(); if (!gz) zoomStart(e.clientX, e.clientY); });
+wrapEl.addEventListener("gesturechange", e => { e.preventDefault(); zoomUpdate(e.scale); });
+wrapEl.addEventListener("gestureend", e => { e.preventDefault(); zoomEnd(); });
+// never let the browser zoom the whole page
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+/* ---------------- touch extras ---------------- */
+// key bar for symbols that are awkward on phone keyboards
+const KEYS = [["⇥", "tab"], ["⇤", "outdent"], null, "{", "}", "(", ")", "[", "]", "<", ">", ";", ":", "=", "\"", "'", "`", "/", "\\", "|", "&", "!", "$", "#", "_", "-", "+", "*", null,
+  ["←", "cursorLeft"], ["→", "cursorRight"], ["↑", "cursorUp"], ["↓", "cursorDown"], null, ["↶", "undo"], ["↷", "redo"], ["Sel", "editor.action.smartSelect.expand"], ["⌘", "editor.action.quickCommand"]];
+(function buildKeys() {
+  const bar = $("#keys");
+  KEYS.forEach((k, i) => {
+    if (k === null) { bar.append(el("span", { class: "sep" })); return; }
+    const [label, cmd] = Array.isArray(k) ? k : [k, null];
+    const b = el("button", { title: cmd || label }, label);
+    // keep focus (and the on-screen keyboard) in the editor
+    b.addEventListener("pointerdown", e => e.preventDefault());
+    b.addEventListener("mousedown", e => e.preventDefault());
+    b.addEventListener("click", () => {
+      if (!editor || !editor.getModel()) return;
+      editor.focus();
+      if (!cmd) editor.trigger("keyboard", "type", { text: label });
+      else if (cmd === "undo" || cmd === "redo" || cmd === "tab" || cmd === "outdent" || cmd.startsWith("cursor")) editor.trigger("keyboard", cmd, null);
+      else { const a = editor.getAction(cmd); if (a) a.run(); }
+    });
+    bar.append(b);
+  });
+})();
+// long-press = right click on the file tree and tabs (iOS has no contextmenu event)
+function longPress(root) {
+  let t = null, start = null, fired = false;
+  root.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) { clearTimeout(t); return; }
+    const touch = e.touches[0]; start = [touch.clientX, touch.clientY]; fired = false;
+    const target = touch.target;
+    clearTimeout(t);
+    t = setTimeout(() => { fired = true; if (navigator.vibrate) navigator.vibrate(10);
+      target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: start[0], clientY: start[1] })); }, 480);
+  }, { passive: true });
+  root.addEventListener("touchmove", e => { const p = e.touches[0]; if (start && Math.hypot(p.clientX - start[0], p.clientY - start[1]) > 10) clearTimeout(t); }, { passive: true });
+  root.addEventListener("touchend", e => { clearTimeout(t); if (fired) { e.preventDefault(); fired = false; } });
+  root.addEventListener("contextmenu", e => { if (!e.isTrusted) return; clearTimeout(t); if (isTouch() && fired) e.preventDefault(); }, true);
+}
+longPress($("#tree")); longPress($("#tabs"));
 
 /* ---------------- boot ---------------- */
 (async function boot() {
@@ -1987,7 +2373,7 @@ $("#editor-wrap").addEventListener("gestureend", () => { pinch = null; });
     colors: { "editor.background": "#f6f6f9", "editor.lineHighlightBackground": "#ececf2", "editorCursor.foreground": "#6a46f0", "minimap.background": "#f6f6f9" } });
   monaco.languages.typescript.typescriptDefaults.setCompilerOptions({ target: monaco.languages.typescript.ScriptTarget.ES2020, module: monaco.languages.typescript.ModuleKind.ESNext, allowNonTsExtensions: true, moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs, jsx: monaco.languages.typescript.JsxEmit.React, allowJs: true });
   monaco.languages.typescript.javascriptDefaults.setCompilerOptions({ target: monaco.languages.typescript.ScriptTarget.ES2020, allowNonTsExtensions: true, allowJs: true, module: monaco.languages.typescript.ModuleKind.ESNext, moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs });
-  registerCompletions(); registerPythonImportCompletion();
+  registerCompletions(); registerPythonImportCompletion(); registerExplainHover();
   editor = monaco.editor.create($("#editor"), {
     model: null, automaticLayout: true, fontFamily: getComputedStyle(document.body).getPropertyValue("--mono"),
     smoothScrolling: true, cursorBlinking: "smooth", cursorSmoothCaretAnimation: "on", bracketPairColorization: { enabled: true },
@@ -2003,6 +2389,7 @@ $("#editor-wrap").addEventListener("gestureend", () => { pinch = null; });
   await loadBrowserWorkspace();
   afterWorkspaceChange();
   showView("explorer");
+  if (isTouch()) openDrawer(false);
   restoreSession();
   $("#loading").remove();
   if (wantLocal) {
